@@ -1,0 +1,471 @@
+import React, { useState, useMemo } from 'react';
+import { useChurch } from '../context/ChurchContext';
+import {
+  Users,
+  Clock,
+  ShieldCheck,
+  AlertTriangle,
+  Sliders,
+  CheckCircle2,
+  Phone,
+  UserCheck,
+  ArrowUpDown,
+  Sparkles,
+} from 'lucide-react';
+import { ServiceGroup, ChurchMember, PunctualityStatus } from '../types/church';
+
+interface GroupAttendanceViewProps {
+  onOpenMemberProfile: (member: ChurchMember) => void;
+}
+
+export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
+  onOpenMemberProfile,
+}) => {
+  const {
+    serviceGroups,
+    members,
+    todayRecords,
+    currentSession,
+    updateGroupCallTime,
+    checkInMember,
+  } = useChurch();
+
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(serviceGroups[0]?.id || 'ushers');
+  const [editingCallTimeGroup, setEditingCallTimeGroup] = useState<ServiceGroup | null>(null);
+  const [newCallMinutes, setNewCallMinutes] = useState<number>(30);
+
+  // Group metrics computation
+  const groupMetrics = useMemo(() => {
+    const [sH, sM] = currentSession.startTime.split(':').map(Number);
+    const serviceMinutes = sH * 60 + sM;
+
+    return serviceGroups.map((group) => {
+      const groupMembers = members.filter(m => m.groupId === group.id && m.isActive);
+      const records = todayRecords.filter(r => r.groupId === group.id);
+
+      const targetDutyMinutes = serviceMinutes - group.callTimeMinutesBefore;
+      const targetDutyH = Math.floor(targetDutyMinutes / 60);
+      const targetDutyM = targetDutyMinutes % 60;
+      const ampm = targetDutyH >= 12 ? 'PM' : 'AM';
+      const displayH = targetDutyH % 12 === 0 ? 12 : targetDutyH % 12;
+      const targetCallFormatted = `${String(displayH).padStart(2, '0')}:${String(targetDutyM).padStart(2, '0')} ${ampm}`;
+
+      const total = groupMembers.length;
+      const checkedCount = records.length;
+      const attendancePct = total > 0 ? Math.round((checkedCount / total) * 100) : 0;
+
+      const earlyCount = records.filter(r => r.punctualityStatus === 'early').length;
+      const onTimeCount = records.filter(r => r.punctualityStatus === 'on-time').length;
+      const lateCount = records.filter(r => r.punctualityStatus === 'late-mild' || r.punctualityStatus === 'late-severe').length;
+
+      const onTimeTotal = earlyCount + onTimeCount;
+      const punctualityPct = checkedCount > 0 ? Math.round((onTimeTotal / checkedCount) * 100) : 0;
+
+      // Average arrival time
+      let avgTimeFormatted = 'N/A';
+      let avgDiffMins = 0;
+      if (checkedCount > 0) {
+        avgDiffMins = Math.round(
+          records.reduce((acc, r) => acc + r.arrivalDifferenceMinutes, 0) / checkedCount
+        );
+        const avgActualMinutes = targetDutyMinutes + avgDiffMins;
+        const avgH = Math.floor(avgActualMinutes / 60);
+        const avgM = Math.abs(avgActualMinutes % 60);
+        const avgAmpm = avgH >= 12 ? 'PM' : 'AM';
+        const avgDisplayH = avgH % 12 === 0 ? 12 : avgH % 12;
+        avgTimeFormatted = `${String(avgDisplayH).padStart(2, '0')}:${String(avgM).padStart(2, '0')} ${avgAmpm}`;
+      }
+
+      return {
+        group,
+        total,
+        checkedCount,
+        attendancePct,
+        targetCallFormatted,
+        earlyCount,
+        onTimeCount,
+        lateCount,
+        punctualityPct,
+        avgTimeFormatted,
+        avgDiffMins,
+      };
+    });
+  }, [serviceGroups, members, todayRecords, currentSession]);
+
+  const activeGroupData = useMemo(() => {
+    return groupMetrics.find(g => g.group.id === selectedGroupId) || groupMetrics[0];
+  }, [groupMetrics, selectedGroupId]);
+
+  const activeGroupMembers = useMemo(() => {
+    return members.filter(m => m.groupId === selectedGroupId && m.isActive);
+  }, [members, selectedGroupId]);
+
+  const handleSaveCallTime = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCallTimeGroup) return;
+    updateGroupCallTime(editingCallTimeGroup.id, Number(newCallMinutes));
+    setEditingCallTimeGroup(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span>Departmental Categorization</span>
+              <span aria-hidden="true">·</span>
+              <span>{serviceGroups.length} Service Ministry Groups</span>
+            </div>
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
+              Service Groups Attendance & Duty Punctuality
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+              Review group-specific attendance quotas, duty call buffer adherence, and roster readiness.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">Service Start:</span>
+            <span className="font-mono tabular-nums">{currentSession.startTime} AM</span>
+            <span aria-hidden="true">·</span>
+            <span>Total Rostered: {members.length}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Grid of Service Group Performance Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {groupMetrics.map((gm) => {
+          const isSelected = gm.group.id === selectedGroupId;
+
+          return (
+            <div
+              key={gm.group.id}
+              onClick={() => setSelectedGroupId(gm.group.id)}
+              className={`cursor-pointer rounded-xl p-4 transition-all border text-left flex flex-col justify-between ${
+                isSelected
+                  ? 'bg-slate-900 text-white dark:bg-amber-600 dark:text-white border-transparent shadow-md'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-900 dark:text-slate-100'
+              }`}
+            >
+              <div>
+                {/* Header row with call time & duty badge */}
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-bold text-sm tracking-tight leading-snug">
+                    {gm.group.name}
+                  </h3>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingCallTimeGroup(gm.group);
+                      setNewCallMinutes(gm.group.callTimeMinutesBefore);
+                    }}
+                    title="Adjust duty arrival call time"
+                    className={`p-1 rounded transition-colors ${
+                      isSelected
+                        ? 'text-white/80 hover:text-white hover:bg-white/10'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div
+                  className={`text-xs mt-1 ${
+                    isSelected ? 'text-white/70' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Call: {gm.targetCallFormatted} ({gm.group.callTimeMinutesBefore}m before)
+                </div>
+
+                {/* Key Numbers */}
+                <div className="mt-4 flex items-baseline justify-between">
+                  <div>
+                    <div className="text-2xl font-bold font-mono tracking-tight tabular-nums">
+                      {gm.checkedCount}/{gm.total}
+                    </div>
+                    <div
+                      className={`text-[11px] ${
+                        isSelected ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      Present ({gm.attendancePct}%)
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="text-sm font-bold font-mono tracking-tight tabular-nums">
+                      {gm.punctualityPct}%
+                    </div>
+                    <div
+                      className={`text-[11px] ${
+                        isSelected ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      Punctuality
+                    </div>
+                  </div>
+                </div>
+
+                {/* Subtle Progress Bar */}
+                <div
+                  className={`mt-3 h-1.5 rounded-full overflow-hidden ${
+                    isSelected ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800'
+                  }`}
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      isSelected ? 'bg-white' : 'bg-amber-600 dark:bg-amber-500'
+                    }`}
+                    style={{ width: `${gm.attendancePct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Bottom metadata */}
+              <div
+                className={`mt-4 pt-3 border-t text-[11px] flex items-center justify-between ${
+                  isSelected
+                    ? 'border-white/20 text-white/80'
+                    : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <span className="truncate">Lead: {gm.group.leadName}</span>
+                <span className="font-mono tabular-nums">Avg: {gm.avgTimeFormatted}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Selected Group Detail Section */}
+      {activeGroupData && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5">
+          {/* Group Header Info */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  {activeGroupData.group.name} Roster & Duty Performance
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {activeGroupData.group.description}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 text-xs">
+              <div className="bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700">
+                <span className="text-slate-500 dark:text-slate-400">Department Lead: </span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {activeGroupData.group.leadName}
+                </span>
+                <span className="text-slate-400 ml-1.5">({activeGroupData.group.leadPhone})</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Group Specific KPI Row */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-800">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Duty Call Requirement</div>
+              <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+                {activeGroupData.targetCallFormatted}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {activeGroupData.group.callTimeMinutesBefore} min buffer
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-800">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Turnout Rate</div>
+              <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
+                {activeGroupData.checkedCount} / {activeGroupData.total} ({activeGroupData.attendancePct}%)
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {activeGroupData.total - activeGroupData.checkedCount} absent/pending
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-800">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Average Arrival Time</div>
+              <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums font-mono">
+                {activeGroupData.avgTimeFormatted}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {activeGroupData.avgDiffMins <= 0
+                  ? `${Math.abs(activeGroupData.avgDiffMins)}m ahead of duty`
+                  : `${activeGroupData.avgDiffMins}m behind duty`}
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-800">
+              <div className="text-xs text-slate-500 dark:text-slate-400">Punctuality Score</div>
+              <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-1 tabular-nums font-mono">
+                {activeGroupData.punctualityPct}%
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {activeGroupData.earlyCount} early · {activeGroupData.onTimeCount} on time · {activeGroupData.lateCount} late
+              </div>
+            </div>
+          </div>
+
+          {/* Group Roster Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
+                  <th className="py-2.5 px-3">Member</th>
+                  <th className="py-2.5 px-3">Code</th>
+                  <th className="py-2.5 px-3">Ministry Role</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3">Recorded Arrival</th>
+                  <th className="py-2.5 px-3">Variance</th>
+                  <th className="py-2.5 px-3">Method</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                {activeGroupMembers.map((member) => {
+                  const record = todayRecords.find(r => r.memberId === member.id);
+                  const isPresent = !!record;
+
+                  return (
+                    <tr
+                      key={member.id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3 px-3 font-semibold text-slate-900 dark:text-slate-100">
+                        <button
+                          onClick={() => onOpenMemberProfile(member)}
+                          className="hover:text-amber-700 dark:hover:text-amber-400 transition-colors text-left"
+                        >
+                          {member.fullName}
+                        </button>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-slate-500 tabular-nums">
+                        {member.memberCode}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-400">
+                        {member.roleInGroup}
+                      </td>
+                      <td className="py-3 px-3">
+                        {isPresent ? (
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            Present
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic">Pending Arrival</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono tabular-nums text-slate-900 dark:text-slate-100 font-medium">
+                        {record ? record.checkInTimeFormatted : '—'}
+                      </td>
+                      <td className="py-3 px-3">
+                        {record ? (
+                          <span
+                            className={`font-medium tabular-nums ${
+                              record.arrivalDifferenceMinutes <= 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {record.arrivalDifferenceMinutes <= 0
+                              ? `${Math.abs(record.arrivalDifferenceMinutes)}m early`
+                              : `+${record.arrivalDifferenceMinutes}m late`}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-500">
+                        {record ? record.checkInMethod : '—'}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {!isPresent ? (
+                          <button
+                            onClick={() => checkInMember(member.id)}
+                            className="px-2.5 py-1 text-xs font-semibold text-slate-900 dark:text-amber-400 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors"
+                          >
+                            Check In
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => onOpenMemberProfile(member)}
+                            className="px-2.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          >
+                            View Record
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Adjust Group Call Time Modal */}
+      {editingCallTimeGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-md w-full shadow-xl">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Configure Duty Arrival Buffer
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Set expected minutes before Sunday service start ({currentSession.startTime} AM) for{' '}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {editingCallTimeGroup.name}
+              </strong>
+              .
+            </p>
+
+            <form onSubmit={handleSaveCallTime} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Minutes Before Service Start
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    required
+                    value={newCallMinutes}
+                    onChange={(e) => setNewCallMinutes(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                  <span className="text-xs text-slate-500 shrink-0 font-medium">Minutes</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Example: 45 min buffer means this team is expected at 07:15 AM for an 08:00 AM service.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCallTimeGroup(null)}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg shadow-sm"
+                >
+                  Save Call Time
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

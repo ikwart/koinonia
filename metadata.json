@@ -1,0 +1,6 @@
+{
+  "name": "Koinonia Time - Church Attendance & Group Insights",
+  "description": "Track church member arrival times, categorize attendance by Sunday service groups, and deliver actionable punctuality and attendance analytics for church leadership.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
