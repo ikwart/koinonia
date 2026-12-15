@@ -9,7 +9,6 @@ import {
   ResetPasswordPage,
   SignOutPage,
 } from './components/AuthPages';
-import { ChurchSelectorPage } from './components/ChurchSelectorPage';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { ChurchSettingsModule } from './components/ChurchSettingsModule';
 import { Navbar, WorkspaceSection } from './components/Navbar';
@@ -40,7 +39,6 @@ function ChurchWorkspaceShell({
     authUser,
     isSuperAdmin,
     isChurchAdmin,
-    userChurches,
     currentSession,
     resetToDefaultData,
     navigate,
@@ -60,17 +58,27 @@ function ChurchWorkspaceShell({
   );
 
   useEffect(() => {
-    if (targetChurch && activeChurch?.id !== targetChurch.id) {
+    if (!targetChurch || !authUser) return;
+    const isAuthorizedTarget =
+      isSuperAdmin ||
+      (authUser.membership?.status === 'active' && authUser.membership.churchId === targetChurch.id);
+    if (isAuthorizedTarget && activeChurch?.id !== targetChurch.id) {
       selectChurch(targetChurch.id, false);
     }
-  }, [targetChurch, activeChurch, selectChurch]);
+  }, [targetChurch, activeChurch, selectChurch, authUser, isSuperAdmin]);
 
-  // Verify access to this church slug
+  // Verify access strictly from Supabase DB authorization (super_admin or active single-church membership)
   const hasAccessToChurch = useMemo(() => {
     if (!targetChurch || !authUser) return false;
     if (isSuperAdmin) return true;
-    return authUser.churchIds.includes(targetChurch.id);
-  }, [targetChurch, authUser, isSuperAdmin]);
+    return Boolean(
+      authUser.membership &&
+        authUser.membership.status === 'active' &&
+        authUser.membership.churchId === targetChurch.id &&
+        targetChurch.slug === churchSlug &&
+        targetChurch.status !== 'suspended'
+    );
+  }, [targetChurch, authUser, isSuperAdmin, churchSlug]);
 
   if (!targetChurch || !hasAccessToChurch) {
     return (
@@ -78,21 +86,29 @@ function ChurchWorkspaceShell({
         <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
           <h2 className="text-xl font-bold text-slate-900">Workspace Unavailable</h2>
           <p className="text-sm text-slate-600">
-            The church workspace <span className="font-mono text-blue-600">/app/{churchSlug}</span> could not be opened for your account.
+            The church workspace <span className="font-mono text-blue-600">/app/{churchSlug}</span> is not authorized for your account.
           </p>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-            {userChurches.length > 0 && (
+            {isSuperAdmin ? (
               <button
-                onClick={() =>
-                  navigate(
-                    userChurches.length > 1
-                      ? '/select-church'
-                      : `/app/${userChurches[0].slug}`
-                  )
-                }
+                onClick={() => navigate('/platform')}
+                className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                Open Platform Console
+              </button>
+            ) : authUser?.membership?.status === 'active' ? (
+              <button
+                onClick={() => navigate(`/app/${authUser.membership!.churchSlug}`)}
                 className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
               >
                 Open My Church
+              </button>
+            ) : (
+              <button
+                onClick={() => navigate('/verify-email')}
+                className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                Complete Account Setup
               </button>
             )}
             <button
@@ -257,9 +273,9 @@ function AppRouter() {
     currentPath,
     navigate,
     isAuthenticated,
+    isAuthLoading,
     authUser,
     isSuperAdmin,
-    userChurches,
   } = useChurch();
 
   const normalizedPath = currentPath === '/' ? '/' : currentPath.replace(/\/+$/, '');
@@ -287,6 +303,18 @@ function AppRouter() {
     return <SignOutPage />;
   }
 
+  // Wait for Supabase session restoration before enforcing protected route guard
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="w-8 h-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+          <p className="text-xs font-medium text-slate-600">Restoring your session...</p>
+        </div>
+      </div>
+    );
+  }
+
   // Protected Route Guard
   if (!isAuthenticated || !authUser) {
     return <SignInPage />;
@@ -296,20 +324,31 @@ function AppRouter() {
     return <VerifyEmailAndOnboardingPage />;
   }
 
+  if (!isSuperAdmin && (!authUser.membership || authUser.membership.status !== 'active')) {
+    return <VerifyEmailAndOnboardingPage />;
+  }
+
   if (normalizedPath === '/select-church') {
     if (isSuperAdmin) {
       return <SuperAdminConsole />;
     }
-    return <ChurchSelectorPage />;
+    if (authUser.membership?.status === 'active') {
+      return (
+        <ChurchWorkspaceShell
+          churchSlug={authUser.membership.churchSlug}
+          section={authUser.membership.role === 'attendance_officer' ? 'attendance' : 'overview'}
+        />
+      );
+    }
+    return <VerifyEmailAndOnboardingPage />;
   }
 
   if (normalizedPath === '/platform') {
     if (!isSuperAdmin) {
-      if (userChurches.length > 1) return <ChurchSelectorPage />;
-      if (userChurches[0]) {
-        return <ChurchWorkspaceShell churchSlug={userChurches[0].slug} section="attendance" />;
+      if (authUser.membership?.status === 'active') {
+        return <ChurchWorkspaceShell churchSlug={authUser.membership.churchSlug} section="attendance" />;
       }
-      return <PublicHomePage />;
+      return <VerifyEmailAndOnboardingPage />;
     }
     return <SuperAdminConsole />;
   }

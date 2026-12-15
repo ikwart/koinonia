@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 export const PublicHomePage: React.FC = () => {
-  const { navigate, isAuthenticated, authUser, userChurches, activeChurch } = useChurch();
+  const { navigate, isAuthenticated, authUser, isSuperAdmin } = useChurch();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleOpenWorkspace = () => {
@@ -24,16 +24,19 @@ export const PublicHomePage: React.FC = () => {
       navigate('/sign-in');
       return;
     }
-    if (authUser.role === 'super_admin') {
+    if (isSuperAdmin || authUser.isPlatformSuperAdmin) {
       navigate('/platform');
       return;
     }
-    if (userChurches.length > 1) {
-      navigate('/select-church');
+    if (authUser.membership?.status === 'active') {
+      navigate(
+        authUser.membership.role === 'attendance_officer'
+          ? `/app/${authUser.membership.churchSlug}/attendance`
+          : `/app/${authUser.membership.churchSlug}`
+      );
       return;
     }
-    const targetSlug = activeChurch?.slug || userChurches[0]?.slug || 'koinonia-central';
-    navigate(`/app/${targetSlug}`);
+    navigate('/verify-email');
   };
 
   return (

@@ -17,6 +17,8 @@ import {
   AnalyticsPeriod,
   MemberAnalyticsSummary,
   GroupAnalyticsSummary,
+  ChurchMembership,
+  PendingChurchRegistration,
 } from '../types/church';
 import {
   INITIAL_PLATFORM_SETTINGS,
@@ -31,16 +33,16 @@ import {
   getInitialAttendanceRecords,
   calculatePunctuality,
 } from '../data/seedData';
+import type { Session } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured, supabaseConfigError } from '../lib/supabase';
+import { useRef } from 'react';
 
 export interface RegisterChurchInput {
-  churchName: string;
-  churchEmail: string;
   adminFullName: string;
-  adminEmail: string;
+  churchName: string;
+  email: string;
   password: string;
   phone?: string;
-  location?: string;
-  serviceTimings: Omit<ChurchServiceTiming, 'id'>[];
 }
 
 export interface PendingVerificationState {
@@ -60,24 +62,39 @@ interface ChurchContextType {
   // Authentication & Session
   authUser: AuthUser | null;
   isAuthenticated: boolean;
+  isAuthLoading: boolean;
+  authContextError: string | null;
   userRole: UserRole | null;
   isSuperAdmin: boolean;
   isChurchAdmin: boolean;
   isAttendanceOfficer: boolean;
   pendingVerification: PendingVerificationState | null;
+  pendingRegistration: PendingChurchRegistration | null;
+  isFinalizingRegistration: boolean;
+  registrationFinalizationError: string | null;
   resetTargetEmail: string | null;
 
-  signIn: (email: string, password: string) => {
+  signIn: (email: string, password: string) => Promise<{
     success: boolean;
     message: string;
     requiresVerification?: boolean;
     redirectPath?: string;
-  };
-  registerChurch: (input: RegisterChurchInput) => {
+  }>;
+  registerChurch: (input: RegisterChurchInput) => Promise<{
     success: boolean;
     message: string;
+    requiresEmailVerification?: boolean;
     church?: ChurchWorkspace;
-  };
+  }>;
+  resendConfirmationEmail: (email?: string) => Promise<{ success: boolean; message: string }>;
+  refreshAuthSession: () => Promise<{ success: boolean; message: string }>;
+  retryPendingRegistration: () => Promise<{ success: boolean; message: string }>;
+  completeRegistrationFromSession: (input: {
+    adminFullName: string;
+    churchName: string;
+    phone?: string;
+  }) => Promise<{ success: boolean; message: string }>;
+  clearPendingRegistration: () => void;
   verifyEmail: (code: string) => { success: boolean; message: string };
   resendVerificationCode: () => void;
   completeOnboarding: (updates: {
@@ -88,7 +105,7 @@ interface ChurchContextType {
   }) => { success: boolean; redirectPath: string };
   requestPasswordReset: (email: string) => { success: boolean; message: string };
   resetPassword: (newPassword: string) => { success: boolean; message: string };
-  signOut: () => void;
+  signOut: () => Promise<void>;
 
   // Multi-Church Workspaces
   churches: ChurchWorkspace[];
@@ -215,6 +232,7 @@ const STORAGE_KEYS = {
   AUTH_USER: 'koinonia_auth_user_v4',
   ACTIVE_CHURCH_ID: 'koinonia_active_church_v4',
   PENDING_VERIFICATION: 'koinonia_pending_verify_v4',
+  PENDING_CHURCH_REG: 'koinonia_pending_church_reg_v1',
   OFFICERS: 'koinonia_officers_v4',
   GROUPS: 'koinonia_groups_v4',
   MEMBERS: 'koinonia_members_v4',
@@ -233,6 +251,76 @@ function slugify(value: string): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)+/g, '') || 'church-workspace'
   );
+}
+
+function mapDbChurchToWorkspace(
+  row: {
+    id: string;
+    slug: string;
+    name: string;
+    email?: string | null;
+    phone?: string | null;
+    location?: string | null;
+    status?: string | null;
+    admin_name?: string | null;
+    admin_email?: string | null;
+    member_count_estimate?: number | null;
+    created_at?: string | null;
+  },
+  timingRows?: Array<{
+    id: string;
+    label: string;
+    day_of_week?: string | null;
+    start_time: string;
+    doors_open_time: string;
+    location?: string | null;
+    is_primary?: boolean | null;
+  }> | null
+): ChurchWorkspace {
+  const mappedTimings: ChurchServiceTiming[] =
+    timingRows && timingRows.length > 0
+      ? timingRows.map((t, idx) => ({
+          id: t.id,
+          label: t.label || `Service ${idx + 1}`,
+          dayOfWeek: t.day_of_week || 'Sunday',
+          startTime: String(t.start_time).slice(0, 5),
+          doorsOpenTime: String(t.doors_open_time).slice(0, 5),
+          location: t.location || row.location || 'Main Sanctuary',
+          isPrimary: Boolean(t.is_primary),
+        }))
+      : [
+          {
+            id: `timing-${row.id}-1`,
+            label: 'Sunday Morning Worship Service',
+            dayOfWeek: 'Sunday',
+            startTime: '08:00',
+            doorsOpenTime: '07:00',
+            location: row.location || 'Main Sanctuary',
+            isPrimary: true,
+          },
+        ];
+
+  const primary = mappedTimings.find(t => t.isPrimary) || mappedTimings[0];
+  const rawStatus = row.status;
+  const status: ChurchAccountStatus =
+    rawStatus === 'pending_verification' || rawStatus === 'suspended' ? rawStatus : 'active';
+
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    email: row.email || row.admin_email || '',
+    phone: row.phone || undefined,
+    location: row.location || undefined,
+    status,
+    defaultServiceStartTime: primary.startTime,
+    defaultDoorsOpenTime: primary.doorsOpenTime,
+    serviceTimings: mappedTimings,
+    createdAt: row.created_at ? String(row.created_at).split('T')[0] : new Date().toISOString().split('T')[0],
+    adminName: row.admin_name || 'Church Administrator',
+    adminEmail: row.admin_email || row.email || '',
+    memberCountEstimate: row.member_count_estimate ?? undefined,
+  };
 }
 
 export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -344,18 +432,15 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return saved ? JSON.parse(saved) : INITIAL_AUTH_ACCOUNTS;
   });
 
-  const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.AUTH_USER);
-    if (!saved) return null;
-    try {
-      return JSON.parse(saved);
-    } catch {
-      return null;
-    }
-  });
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authorizedChurch, setAuthorizedChurch] = useState<ChurchWorkspace | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [authContextError, setAuthContextError] = useState<string | null>(null);
 
-  const [pendingVerification, setPendingVerification] = useState<PendingVerificationState | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PENDING_VERIFICATION);
+  const [pendingVerification, setPendingVerification] = useState<PendingVerificationState | null>(null);
+
+  const [pendingRegistration, setPendingRegistration] = useState<PendingChurchRegistration | null>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.PENDING_CHURCH_REG);
     if (!saved) return null;
     try {
       return JSON.parse(saved);
@@ -363,6 +448,15 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return null;
     }
   });
+  const [isFinalizingRegistration, setIsFinalizingRegistration] = useState<boolean>(false);
+  const [registrationFinalizationError, setRegistrationFinalizationError] = useState<string | null>(null);
+
+  const pendingRegistrationRef = useRef<PendingChurchRegistration | null>(pendingRegistration);
+  useEffect(() => {
+    pendingRegistrationRef.current = pendingRegistration;
+  }, [pendingRegistration]);
+
+  const finalizationLockRef = useRef<boolean>(false);
 
   const [resetTargetEmail, setResetTargetEmail] = useState<string | null>(null);
 
@@ -420,12 +514,436 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [authAccounts]);
 
   useEffect(() => {
-    if (authUser) {
-      localStorage.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(authUser));
+    if (pendingRegistration) {
+      localStorage.setItem(STORAGE_KEYS.PENDING_CHURCH_REG, JSON.stringify(pendingRegistration));
     } else {
-      localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+      localStorage.removeItem(STORAGE_KEYS.PENDING_CHURCH_REG);
     }
-  }, [authUser]);
+  }, [pendingRegistration]);
+
+  const ensureWorkspaceSeedContainers = useCallback((workspace: ChurchWorkspace) => {
+    const today = new Date().toISOString().split('T')[0];
+
+    setChurches(prev => {
+      const exists = prev.some(c => c.id === workspace.id);
+      if (exists) {
+        return prev.map(c => (c.id === workspace.id ? { ...c, ...workspace } : c));
+      }
+      return [...prev, workspace];
+    });
+
+    setAllGroups(prev => {
+      if (prev.some(g => g.churchId === workspace.id)) return prev;
+      const starterGroups: ServiceGroup[] = DEFAULT_GROUP_TEMPLATES.map((tpl, i) => ({
+        ...tpl,
+        id: `${workspace.slug}-grp-${i + 1}`,
+        churchId: workspace.id,
+        leadName: i === 0 ? workspace.adminName : tpl.leadName,
+        leadPhone: workspace.phone || tpl.leadPhone,
+        createdAt: today,
+      }));
+      return [...prev, ...starterGroups];
+    });
+
+    setAllSessions(prev => {
+      if (prev.some(s => s.churchId === workspace.id)) return prev;
+      const timings = workspace.serviceTimings || [];
+      const starterSessions: ServiceSession[] = timings.map((timing, idx) => ({
+        id: `session-${workspace.slug}-${today}-${idx + 1}`,
+        churchId: workspace.id,
+        name: timing.label,
+        date: today,
+        startTime: timing.startTime,
+        doorsOpenTime: timing.doorsOpenTime,
+        location: timing.location || workspace.location || 'Main Sanctuary',
+        targetAttendance: 100,
+      }));
+      return [...starterSessions, ...prev];
+    });
+  }, []);
+
+  const loadAuthorizedUserContext = useCallback(
+    async (
+      session: Session | null
+    ): Promise<{ user: AuthUser | null; church: ChurchWorkspace | null; error?: string }> => {
+      if (!session?.user || !isSupabaseConfigured || !supabase) {
+        setAuthUser(null);
+        setAuthorizedChurch(null);
+        setAuthContextError(null);
+        return { user: null, church: null };
+      }
+
+      const sbUser = session.user;
+
+      try {
+        // 1. Load authoritative user profile and platform super-admin flag
+        const { data: profileRow, error: profileError } = await supabase
+          .from('profiles')
+          .select('id, full_name, email, phone, title, is_platform_super_admin')
+          .eq('id', sbUser.id)
+          .maybeSingle();
+
+        if (profileError) {
+          console.error('[Supabase Auth] Failed to load profile:', profileError.message);
+          setAuthContextError(profileError.message);
+        }
+
+        const isPlatformSuperAdmin = Boolean(profileRow?.is_platform_super_admin === true);
+
+        // 2. Load church_memberships strictly from Supabase (never from localStorage or metadata)
+        const { data: membershipRows, error: membershipError } = await supabase
+          .from('church_memberships')
+          .select('id, user_id, church_id, role, status, assigned_station, created_at')
+          .eq('user_id', sbUser.id);
+
+        if (membershipError) {
+          console.error('[Supabase Auth] Failed to load church_memberships:', membershipError.message);
+          setAuthContextError(membershipError.message);
+        }
+
+        // Enforce one church per ordinary user strictly
+        const rawMemberships = membershipRows || [];
+        let activeMembershipRow: (typeof rawMemberships)[number] | null = null;
+
+        if (!isPlatformSuperAdmin) {
+          const activeRows = rawMemberships.filter(m => m.status === 'active');
+          if (rawMemberships.length > 1) {
+            console.error(
+              '[Supabase Auth] Security policy violation: multiple church_memberships rows found for ordinary user.'
+            );
+            setAuthContextError(
+              'Multiple church memberships were detected for this account. Contact platform support.'
+            );
+          } else if (activeRows.length === 1) {
+            activeMembershipRow = activeRows[0];
+          } else if (rawMemberships.length === 1) {
+            activeMembershipRow = rawMemberships[0];
+          }
+        }
+
+        let resolvedChurch: ChurchWorkspace | null = null;
+        let resolvedMembership: ChurchMembership | null = null;
+        let superAdminChurchIds: string[] = [];
+
+        if (isPlatformSuperAdmin) {
+          const { data: allDbChurches } = await supabase
+            .from('churches')
+            .select(
+              'id, slug, name, email, phone, location, status, admin_name, admin_email, member_count_estimate, created_at'
+            );
+
+          if (allDbChurches && allDbChurches.length > 0) {
+            const mappedChurches = allDbChurches.map(c => mapDbChurchToWorkspace(c, null));
+            superAdminChurchIds = mappedChurches.map(c => c.id);
+            mappedChurches.forEach(c => ensureWorkspaceSeedContainers(c));
+          }
+          setAuthorizedChurch(null);
+        } else if (activeMembershipRow && rawMemberships.length === 1) {
+          const { data: churchRow, error: churchError } = await supabase
+            .from('churches')
+            .select(
+              'id, slug, name, email, phone, location, status, admin_name, admin_email, member_count_estimate, created_at'
+            )
+            .eq('id', activeMembershipRow.church_id)
+            .maybeSingle();
+
+          if (churchError) {
+            console.error('[Supabase Auth] Failed to load church details:', churchError.message);
+            setAuthContextError(churchError.message);
+          }
+
+          if (churchRow) {
+            const { data: timingRows } = await supabase
+              .from('church_service_timings')
+              .select('id, church_id, label, day_of_week, start_time, doors_open_time, location, is_primary')
+              .eq('church_id', churchRow.id);
+
+            resolvedChurch = mapDbChurchToWorkspace(churchRow, timingRows);
+            ensureWorkspaceSeedContainers(resolvedChurch);
+            setAuthorizedChurch(resolvedChurch);
+            setActiveChurchId(resolvedChurch.id);
+
+            const dbRole =
+              activeMembershipRow.role === 'church_admin' ||
+              activeMembershipRow.role === 'attendance_officer'
+                ? activeMembershipRow.role
+                : 'attendance_officer';
+            const dbStatus =
+              activeMembershipRow.status === 'active' ||
+              activeMembershipRow.status === 'invited' ||
+              activeMembershipRow.status === 'inactive'
+                ? activeMembershipRow.status
+                : 'inactive';
+
+            resolvedMembership = {
+              id: activeMembershipRow.id,
+              userId: activeMembershipRow.user_id,
+              churchId: resolvedChurch.id,
+              churchSlug: resolvedChurch.slug,
+              churchName: resolvedChurch.name,
+              role: dbRole,
+              status: dbStatus,
+              assignedStation: activeMembershipRow.assigned_station || undefined,
+              createdAt: activeMembershipRow.created_at || undefined,
+            };
+          } else {
+            setAuthorizedChurch(null);
+          }
+        } else {
+          setAuthorizedChurch(null);
+        }
+
+        const derivedRole: UserRole | null = isPlatformSuperAdmin
+          ? 'super_admin'
+          : resolvedMembership &&
+            resolvedMembership.status === 'active' &&
+            resolvedChurch?.status !== 'suspended'
+          ? resolvedMembership.role
+          : null;
+
+        const email = profileRow?.email || sbUser.email || '';
+        const fullName =
+          profileRow?.full_name || (email ? email.split('@')[0] : 'Authenticated User');
+
+        const mappedUser: AuthUser = {
+          id: sbUser.id,
+          fullName,
+          email,
+          role: derivedRole,
+          isPlatformSuperAdmin,
+          isEmailVerified: Boolean(sbUser.email_confirmed_at),
+          membership: resolvedMembership,
+          churchIds: isPlatformSuperAdmin
+            ? superAdminChurchIds
+            : resolvedMembership && resolvedMembership.status === 'active'
+            ? [resolvedMembership.churchId]
+            : [],
+          title:
+            profileRow?.title ||
+            (derivedRole === 'super_admin'
+              ? 'Platform Super Administrator'
+              : derivedRole === 'church_admin'
+              ? 'Church Administrator'
+              : derivedRole === 'attendance_officer'
+              ? 'Attendance Officer'
+              : 'Account Pending Workspace'),
+          phone: profileRow?.phone || undefined,
+        };
+
+        setAuthUser(mappedUser);
+        if (!profileError && !membershipError && rawMemberships.length <= 1) {
+          setAuthContextError(null);
+        }
+
+        return { user: mappedUser, church: resolvedChurch };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to load user authorization.';
+        console.error('[Supabase Auth] Unexpected error loading authorized context:', message);
+        setAuthContextError(message);
+        setAuthUser(null);
+        setAuthorizedChurch(null);
+        return { user: null, church: null, error: message };
+      }
+    },
+    [ensureWorkspaceSeedContainers]
+  );
+
+  const finalizePendingRegistration = useCallback(
+    async (
+      session: Session,
+      draft: PendingChurchRegistration
+    ): Promise<{ success: boolean; message: string; churchSlug?: string }> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const sessionEmail = (session.user.email || '').trim().toLowerCase();
+      if (!sessionEmail || sessionEmail !== draft.email.trim().toLowerCase()) {
+        return {
+          success: false,
+          message: 'Signed-in account email does not match the pending church registration.',
+        };
+      }
+
+      if (finalizationLockRef.current) {
+        return { success: false, message: 'Church setup is already in progress.' };
+      }
+
+      finalizationLockRef.current = true;
+      setIsFinalizingRegistration(true);
+      setRegistrationFinalizationError(null);
+
+      try {
+        // Check existing database membership first to prevent duplicate creation on refresh/retry
+        const existingContext = await loadAuthorizedUserContext(session);
+        if (existingContext.user?.isPlatformSuperAdmin) {
+          setPendingRegistration(null);
+          navigate('/platform', true);
+          return { success: true, message: 'Signed in as Platform Super Administrator.' };
+        }
+        if (existingContext.user?.membership) {
+          setPendingRegistration(null);
+          const slug = existingContext.user.membership.churchSlug;
+          navigate(`/app/${slug}`, true);
+          return {
+            success: true,
+            message: 'Your church workspace is already ready.',
+            churchSlug: slug,
+          };
+        }
+
+        // Call existing Supabase RPC: public.register_church(p_admin_name, p_church_name, p_location, p_phone)
+        const { error: rpcError } = await supabase.rpc('register_church', {
+          p_admin_name: draft.adminFullName.trim(),
+          p_church_name: draft.churchName.trim(),
+          p_location: draft.location?.trim() || null,
+          p_phone: draft.phone?.trim() || null,
+        });
+
+        if (rpcError) {
+          // Re-check database membership in case an earlier request already completed
+          const recheck = await loadAuthorizedUserContext(session);
+          if (recheck.user?.membership) {
+            setPendingRegistration(null);
+            const slug = recheck.user.membership.churchSlug;
+            navigate(`/app/${slug}`, true);
+            return {
+              success: true,
+              message: 'Church workspace created successfully.',
+              churchSlug: slug,
+            };
+          }
+
+          setPendingRegistration(prev =>
+            prev ? { ...prev, status: 'ready_to_finalize' } : { ...draft, status: 'ready_to_finalize' }
+          );
+          setRegistrationFinalizationError(rpcError.message);
+          return { success: false, message: rpcError.message };
+        }
+
+        // Clear draft and load authoritative church_admin membership from Supabase
+        setPendingRegistration(null);
+        const updatedContext = await loadAuthorizedUserContext(session);
+
+        if (updatedContext.user?.membership) {
+          const slug = updatedContext.user.membership.churchSlug;
+          navigate(`/app/${slug}`, true);
+          return {
+            success: true,
+            message: 'Church workspace created and activated.',
+            churchSlug: slug,
+          };
+        }
+
+        const msg =
+          'Church registration submitted, but membership details could not be loaded yet. Please retry.';
+        setRegistrationFinalizationError(msg);
+        return { success: false, message: msg };
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Network error while creating your church workspace. Please retry.';
+        setPendingRegistration(prev =>
+          prev ? { ...prev, status: 'ready_to_finalize' } : { ...draft, status: 'ready_to_finalize' }
+        );
+        setRegistrationFinalizationError(msg);
+        return { success: false, message: msg };
+      } finally {
+        finalizationLockRef.current = false;
+        setIsFinalizingRegistration(false);
+      }
+    },
+    [loadAuthorizedUserContext, navigate]
+  );
+
+  // Restore Supabase session on initial load & subscribe to auth state changes
+  useEffect(() => {
+    localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+    localStorage.removeItem(STORAGE_KEYS.PENDING_VERIFICATION);
+
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthUser(null);
+      setAuthorizedChurch(null);
+      setIsAuthLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+
+    const syncSession = async (session: Session | null) => {
+      if (!isMounted) return;
+      if (!session) {
+        setAuthUser(null);
+        setAuthorizedChurch(null);
+        setAuthContextError(null);
+        setIsAuthLoading(false);
+        return;
+      }
+
+      const loaded = await loadAuthorizedUserContext(session);
+      if (!isMounted) return;
+
+      const pending = pendingRegistrationRef.current;
+      if (
+        loaded.user &&
+        !loaded.user.isPlatformSuperAdmin &&
+        !loaded.user.membership &&
+        loaded.user.isEmailVerified &&
+        pending &&
+        pending.email.toLowerCase() === loaded.user.email.toLowerCase()
+      ) {
+        await finalizePendingRegistration(session, pending);
+      }
+
+      if (isMounted) {
+        setIsAuthLoading(false);
+      }
+    };
+
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!isMounted) return;
+        if (error) {
+          console.error('[Supabase Auth] Failed to restore session:', error.message);
+          setAuthUser(null);
+          setAuthorizedChurch(null);
+          setIsAuthLoading(false);
+          return;
+        }
+        void syncSession(data.session);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        console.error('[Supabase Auth] Unexpected session restoration error:', err);
+        setAuthUser(null);
+        setAuthorizedChurch(null);
+        setIsAuthLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted) return;
+      if (event === 'INITIAL_SESSION') return;
+
+      if (event === 'SIGNED_OUT' || !session) {
+        setAuthUser(null);
+        setAuthorizedChurch(null);
+        setAuthContextError(null);
+        localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+        setIsAuthLoading(false);
+      } else {
+        void syncSession(session);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
+  }, [loadAuthorizedUserContext, finalizePendingRegistration]);
 
   useEffect(() => {
     if (pendingVerification) {
@@ -478,16 +996,33 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const isChurchAdmin = userRole === 'church_admin';
   const isAttendanceOfficer = userRole === 'attendance_officer';
 
-  // Multi-church workspaces available to signed-in user
+  // Workspaces available to signed-in user (strictly 1 church for ordinary users, all churches for super_admin)
   const userChurches = useMemo(() => {
     if (!authUser) return [];
-    if (authUser.role === 'super_admin') return churches;
-    return churches.filter(c => authUser.churchIds.includes(c.id));
-  }, [authUser, churches]);
+    if (authUser.isPlatformSuperAdmin) return churches;
+    if (
+      authUser.membership?.status === 'active' &&
+      authorizedChurch &&
+      authorizedChurch.status !== 'suspended'
+    ) {
+      return [authorizedChurch];
+    }
+    return [];
+  }, [authUser, churches, authorizedChurch]);
 
   const activeChurch = useMemo(() => {
-    return churches.find(c => c.id === activeChurchId) || userChurches[0] || churches[0] || null;
-  }, [churches, activeChurchId, userChurches]);
+    if (isSuperAdmin) {
+      return churches.find(c => c.id === activeChurchId) || churches[0] || null;
+    }
+    if (
+      authUser?.membership?.status === 'active' &&
+      authorizedChurch &&
+      authorizedChurch.status !== 'suspended'
+    ) {
+      return authorizedChurch;
+    }
+    return null;
+  }, [isSuperAdmin, churches, activeChurchId, authUser, authorizedChurch]);
 
   // Scoped Church Data
   const officers = useMemo(() => {
@@ -511,7 +1046,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       sessions.find(s => s.id === currentSessionId) ||
       sessions[0] || {
         id: 'default-session',
-        churchId: activeChurch?.id || 'church-koinonia',
+        churchId: activeChurch?.id || '',
         name: 'Sunday Morning Service',
         date: new Date().toISOString().split('T')[0],
         startTime: activeChurch?.defaultServiceStartTime || '08:00',
@@ -530,9 +1065,23 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return attendanceRecords.filter(r => r.sessionId === currentSession.id);
   }, [attendanceRecords, currentSession.id]);
 
-  // Select Church helper
+  // Select Church helper (restricted to Platform Super Admin; ordinary users cannot switch churches)
   const selectChurch = useCallback(
     (churchIdOrSlug: string, navigateToWorkspace = false): ChurchWorkspace | null => {
+      if (!isSuperAdmin) {
+        if (
+          authorizedChurch &&
+          (authorizedChurch.id === churchIdOrSlug || authorizedChurch.slug === churchIdOrSlug)
+        ) {
+          setActiveChurchId(authorizedChurch.id);
+          if (navigateToWorkspace) {
+            navigate(`/app/${authorizedChurch.slug}`);
+          }
+          return authorizedChurch;
+        }
+        return null;
+      }
+
       const target = churches.find(c => c.id === churchIdOrSlug || c.slug === churchIdOrSlug);
       if (!target) return null;
 
@@ -547,82 +1096,135 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       }
       return target;
     },
-    [churches, allSessions, navigate]
+    [isSuperAdmin, authorizedChurch, churches, allSessions, navigate]
   );
 
-  // Authentication Actions (Frontend UI Flow Only)
-  const signIn = (email: string, password: string) => {
+  // Authentication Actions (Supabase Email/Password Auth)
+  const signIn = async (email: string, password: string) => {
     const normalizedEmail = email.trim().toLowerCase();
-    const account = authAccounts.find(a => a.email.toLowerCase() === normalizedEmail);
 
-    if (!account) {
-      return { success: false, message: 'No account found with that email address.' };
+    if (!normalizedEmail || !password) {
+      return {
+        success: false,
+        message: 'Please enter both your email address and password.',
+      };
     }
 
-    if (account.passwordHash !== password) {
-      return { success: false, message: 'Incorrect password. Please check your credentials or reset your password.' };
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        success: false,
+        message:
+          supabaseConfigError ||
+          'Supabase authentication is not configured. Check your environment variables.',
+      };
     }
 
-    const { passwordHash: _pwd, ...safeUser } = account;
-
-    if (!account.isEmailVerified) {
-      const primaryChurch = churches.find(c => account.churchIds.includes(c.id)) || churches[0];
-      setPendingVerification({
-        email: account.email,
-        churchId: primaryChurch?.id || '',
-        churchSlug: primaryChurch?.slug || '',
-        churchName: primaryChurch?.name || 'Your Church',
-        verificationCode: '482910',
-        isVerified: false,
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
       });
-      setAuthUser(safeUser);
+
+      if (error) {
+        const lowerMsg = error.message.toLowerCase();
+        let friendlyMessage = error.message;
+        if (lowerMsg.includes('invalid login credentials')) {
+          friendlyMessage =
+            'Invalid email or password. Please check your credentials and try again.';
+        } else if (lowerMsg.includes('email not confirmed')) {
+          friendlyMessage =
+            'Your email address has not been confirmed yet. Please check your inbox for the verification link.';
+        }
+        return { success: false, message: friendlyMessage };
+      }
+
+      if (!data.session || !data.user) {
+        return {
+          success: false,
+          message: 'Unable to establish an authenticated session. Please try again.',
+        };
+      }
+
+      const loaded = await loadAuthorizedUserContext(data.session);
+      if (!loaded.user) {
+        return {
+          success: false,
+          message: loaded.error || 'Unable to verify your account profile and membership.',
+        };
+      }
+
+      if (loaded.user.isPlatformSuperAdmin) {
+        navigate('/platform');
+        return {
+          success: true,
+          message: 'Signed in as Platform Super Administrator.',
+          redirectPath: '/platform',
+        };
+      }
+
+      const membership = loaded.user.membership;
+      const pending = pendingRegistrationRef.current;
+
+      if (!membership && pending && pending.email.toLowerCase() === normalizedEmail) {
+        const finalized = await finalizePendingRegistration(data.session, pending);
+        if (finalized.success && finalized.churchSlug) {
+          return {
+            success: true,
+            message: finalized.message,
+            redirectPath: `/app/${finalized.churchSlug}`,
+          };
+        }
+        navigate('/verify-email');
+        return {
+          success: true,
+          requiresVerification: true,
+          message: finalized.message,
+          redirectPath: '/verify-email',
+        };
+      }
+
+      if (membership && membership.status === 'active' && loaded.church) {
+        if (loaded.church.status === 'suspended') {
+          return {
+            success: false,
+            message: `The workspace for ${loaded.church.name} is currently suspended. Contact Koinonia Time support.`,
+          };
+        }
+
+        const churchSessions = allSessions.filter(s => s.churchId === loaded.church!.id);
+        if (churchSessions.length > 0) {
+          setCurrentSessionId(churchSessions[0].id);
+        }
+
+        const targetPath =
+          membership.role === 'attendance_officer'
+            ? `/app/${membership.churchSlug}/attendance`
+            : `/app/${membership.churchSlug}`;
+        navigate(targetPath);
+
+        return {
+          success: true,
+          message: `Signed in to ${membership.churchName}.`,
+          redirectPath: targetPath,
+        };
+      }
+
+      // Signed in without an active church membership: never fall back to any existing church
       navigate('/verify-email');
       return {
         success: true,
         requiresVerification: true,
-        message: 'Please complete email verification before accessing your workspace.',
+        message: 'Your account does not have an active church membership yet.',
         redirectPath: '/verify-email',
       };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'An unexpected error occurred while signing in.';
+      return { success: false, message };
     }
-
-    setAuthUser(safeUser);
-
-    if (safeUser.role === 'super_admin') {
-      navigate('/platform');
-      return { success: true, message: 'Signed in as Platform Super Administrator.', redirectPath: '/platform' };
-    }
-
-    const accessibleChurches = churches.filter(c => safeUser.churchIds.includes(c.id));
-    if (accessibleChurches.length > 1) {
-      navigate('/select-church');
-      return { success: true, message: 'Select a church workspace to continue.', redirectPath: '/select-church' };
-    }
-
-    const singleChurch = accessibleChurches[0];
-    if (singleChurch) {
-      if (singleChurch.status === 'suspended') {
-        setAuthUser(null);
-        return {
-          success: false,
-          message: `The workspace for ${singleChurch.name} is currently suspended. Contact Koinonia Time support.`,
-        };
-      }
-      setActiveChurchId(singleChurch.id);
-      const churchSessions = allSessions.filter(s => s.churchId === singleChurch.id);
-      if (churchSessions.length > 0) setCurrentSessionId(churchSessions[0].id);
-      const targetPath =
-        safeUser.role === 'attendance_officer'
-          ? `/app/${singleChurch.slug}/attendance`
-          : `/app/${singleChurch.slug}`;
-      navigate(targetPath);
-      return { success: true, message: `Signed in to ${singleChurch.name}.`, redirectPath: targetPath };
-    }
-
-    navigate('/select-church');
-    return { success: true, message: 'Signed in.', redirectPath: '/select-church' };
   };
 
-  const registerChurch = (input: RegisterChurchInput) => {
+  const registerChurch = async (input: RegisterChurchInput) => {
     if (!platformSettings.allowSelfRegistration) {
       return {
         success: false,
@@ -630,240 +1232,278 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       };
     }
 
-    const normalizedAdminEmail = input.adminEmail.trim().toLowerCase();
-    if (authAccounts.some(a => a.email.toLowerCase() === normalizedAdminEmail)) {
+    if (!isSupabaseConfigured || !supabase) {
       return {
         success: false,
-        message: 'An administrator account with this email already exists. Please sign in instead.',
+        message:
+          supabaseConfigError ||
+          'Supabase authentication is not configured. Check your environment variables.',
       };
     }
 
-    const baseSlug = slugify(input.churchName);
-    let uniqueSlug = baseSlug;
-    let counter = 2;
-    while (churches.some(c => c.slug === uniqueSlug)) {
-      uniqueSlug = `${baseSlug}-${counter++}`;
+    if (authUser?.isPlatformSuperAdmin || authUser?.membership) {
+      return {
+        success: false,
+        message:
+          'Your signed-in account already has an assigned workspace and cannot register another church.',
+      };
     }
 
-    const churchId = `church-${uniqueSlug}-${Date.now().toString(36).slice(-4)}`;
-    const today = new Date().toISOString().split('T')[0];
+    const adminFullName = input.adminFullName.trim();
+    const churchName = input.churchName.trim();
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const phone = input.phone?.trim() || undefined;
 
-    const providedTimings =
-      input.serviceTimings && input.serviceTimings.length > 0
-        ? input.serviceTimings
-        : [
-            {
-              label: 'Sunday Morning Worship Service',
-              dayOfWeek: 'Sunday',
-              startTime: '08:00',
-              doorsOpenTime: '07:00',
-              location: input.location?.trim() || 'Main Sanctuary',
-              isPrimary: true,
-            },
-          ];
+    if (!adminFullName || !churchName || !normalizedEmail || !input.password) {
+      return {
+        success: false,
+        message: 'Please complete all required registration fields.',
+      };
+    }
 
-    const hasPrimary = providedTimings.some(t => t.isPrimary);
-    const createdTimings: ChurchServiceTiming[] = providedTimings.map((t, idx) => ({
-      id: `timing-${uniqueSlug}-${idx + 1}-${Date.now().toString(36).slice(-3)}`,
-      label: t.label.trim() || `Service ${idx + 1}`,
-      dayOfWeek: t.dayOfWeek || 'Sunday',
-      startTime: t.startTime,
-      doorsOpenTime: t.doorsOpenTime,
-      location: t.location?.trim() || input.location?.trim() || 'Main Sanctuary',
-      isPrimary: hasPrimary ? !!t.isPrimary : idx === 0,
-    }));
+    try {
+      const emailRedirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/verify-email` : undefined;
 
-    const primaryTiming = createdTimings.find(t => t.isPrimary) || createdTimings[0];
+      const { data, error } = await supabase.auth.signUp({
+        email: normalizedEmail,
+        password: input.password,
+        options: {
+          emailRedirectTo,
+          data: {
+            full_name: adminFullName,
+            phone: phone || null,
+          },
+        },
+      });
 
-    const newChurch: ChurchWorkspace = {
-      id: churchId,
-      slug: uniqueSlug,
-      name: input.churchName.trim(),
-      email: input.churchEmail.trim(),
-      phone: input.phone?.trim() || undefined,
-      location: input.location?.trim() || undefined,
-      status: platformSettings.requireEmailVerification ? 'pending_verification' : 'active',
-      defaultServiceStartTime: primaryTiming.startTime,
-      defaultDoorsOpenTime: primaryTiming.doorsOpenTime,
-      serviceTimings: createdTimings,
-      createdAt: today,
-      adminName: input.adminFullName.trim(),
-      adminEmail: normalizedAdminEmail,
-    };
+      if (error) {
+        const lower = error.message.toLowerCase();
+        if (lower.includes('already registered') || lower.includes('already exists')) {
+          return {
+            success: false,
+            message:
+              'An account with this email already exists. Please sign in instead.',
+          };
+        }
+        return { success: false, message: error.message };
+      }
 
-    const newAccount: AuthAccountRecord = {
-      id: `auth-${Date.now().toString(36)}`,
-      fullName: input.adminFullName.trim(),
-      email: normalizedAdminEmail,
-      passwordHash: input.password,
-      role: 'church_admin',
-      isEmailVerified: !platformSettings.requireEmailVerification,
-      churchIds: [churchId],
-      title: 'Church Administrator',
-      phone: input.phone?.trim() || undefined,
-    };
+      // Supabase returns empty identities when email confirmation is enabled and the email is already registered
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        return {
+          success: false,
+          message:
+            'An account with this email address already exists. Please sign in instead.',
+        };
+      }
 
-    // Provision starter service groups and initial sessions matching the church's chosen timings
-    const starterGroups: ServiceGroup[] = DEFAULT_GROUP_TEMPLATES.map((tpl, i) => ({
-      ...tpl,
-      id: `${uniqueSlug}-grp-${i + 1}`,
-      churchId,
-      leadName: i === 0 ? input.adminFullName.trim() : tpl.leadName,
-      leadPhone: input.phone?.trim() || tpl.leadPhone,
-      createdAt: today,
-    }));
+      const pendingDraft: PendingChurchRegistration = {
+        email: normalizedEmail,
+        adminFullName,
+        churchName,
+        phone,
+        createdAt: new Date().toISOString(),
+        status: data.session ? 'ready_to_finalize' : 'awaiting_verification',
+      };
 
-    const starterSessions: ServiceSession[] = createdTimings.map((timing, idx) => ({
-      id: `session-${uniqueSlug}-${today}-${idx + 1}`,
-      churchId,
-      name: timing.label,
-      date: today,
-      startTime: timing.startTime,
-      doorsOpenTime: timing.doorsOpenTime,
-      location: timing.location || input.location?.trim() || 'Main Sanctuary',
-      targetAttendance: 100,
-    }));
+      setPendingRegistration(pendingDraft);
+      setRegistrationFinalizationError(null);
 
-    const primarySession =
-      starterSessions[createdTimings.findIndex(t => t.id === primaryTiming.id)] || starterSessions[0];
+      if (!data.session) {
+        navigate('/verify-email');
+        return {
+          success: true,
+          requiresEmailVerification: true,
+          message:
+            'Account created! Please check your email and click the confirmation link to activate your church workspace.',
+        };
+      }
 
-    setChurches(prev => [...prev, newChurch]);
-    setAuthAccounts(prev => [...prev, newAccount]);
-    setAllGroups(prev => [...prev, ...starterGroups]);
-    setAllSessions(prev => [...starterSessions, ...prev]);
+      const finalized = await finalizePendingRegistration(data.session, pendingDraft);
+      if (!finalized.success) {
+        navigate('/verify-email');
+        return {
+          success: false,
+          message: finalized.message,
+        };
+      }
 
-    const { passwordHash: _pwd, ...safeUser } = newAccount;
-    setAuthUser(safeUser);
-    setActiveChurchId(churchId);
-    setCurrentSessionId(primarySession.id);
-
-    setPendingVerification({
-      email: normalizedAdminEmail,
-      churchId,
-      churchSlug: uniqueSlug,
-      churchName: newChurch.name,
-      verificationCode: '482910',
-      isVerified: !platformSettings.requireEmailVerification,
-    });
-
-    navigate('/verify-email');
-    return {
-      success: true,
-      message: 'Church workspace created. Continue with verification and onboarding.',
-      church: newChurch,
-    };
+      return {
+        success: true,
+        message: finalized.message,
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'An unexpected error occurred during registration.';
+      return { success: false, message };
+    }
   };
 
-  const verifyEmail = (code: string) => {
-    const trimmed = code.trim();
-    if (!pendingVerification) {
-      return { success: false, message: 'No pending verification session found.' };
+  const resendConfirmationEmail = async (emailOverride?: string) => {
+    const targetEmail = (emailOverride || pendingRegistration?.email || authUser?.email || '')
+      .trim()
+      .toLowerCase();
+
+    if (!targetEmail) {
+      return { success: false, message: 'No email address is available to resend confirmation.' };
     }
-    if (trimmed.length !== 6) {
-      return { success: false, message: 'Please enter the 6-digit verification code.' };
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
     }
-    if (trimmed !== pendingVerification.verificationCode) {
+
+    try {
+      const emailRedirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/verify-email` : undefined;
+
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: targetEmail,
+        options: { emailRedirectTo },
+      });
+
+      if (error) {
+        return { success: false, message: error.message };
+      }
+
+      return {
+        success: true,
+        message: `Confirmation email resent to ${targetEmail}. Please check your inbox and spam folder.`,
+      };
+    } catch (err) {
       return {
         success: false,
-        message: `Verification code mismatch. Use the preview code ${pendingVerification.verificationCode} shown on screen.`,
+        message: err instanceof Error ? err.message : 'Failed to resend confirmation email.',
+      };
+    }
+  };
+
+  const refreshAuthSession = async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
+
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) {
+        return { success: false, message: error.message };
+      }
+      if (!data.session) {
+        return {
+          success: false,
+          message:
+            'Your email has not been confirmed in this browser session yet. Click the link in your email or sign in after confirming.',
+        };
+      }
+
+      const loaded = await loadAuthorizedUserContext(data.session);
+      const pending = pendingRegistrationRef.current;
+
+      if (
+        loaded.user &&
+        !loaded.user.isPlatformSuperAdmin &&
+        !loaded.user.membership &&
+        pending &&
+        pending.email.toLowerCase() === loaded.user.email.toLowerCase()
+      ) {
+        return await finalizePendingRegistration(data.session, pending);
+      }
+
+      if (loaded.user?.membership) {
+        navigate(`/app/${loaded.user.membership.churchSlug}`);
+        return { success: true, message: 'Workspace ready.' };
+      }
+
+      return {
+        success: true,
+        message: 'Email session verified. Complete your church setup below.',
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Failed to refresh session.',
+      };
+    }
+  };
+
+  const retryPendingRegistration = async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
+    const pending = pendingRegistrationRef.current;
+    if (!pending) {
+      return { success: false, message: 'No pending church registration found.' };
+    }
+
+    const { data, error } = await supabase.auth.getSession();
+    if (error || !data.session) {
+      return {
+        success: false,
+        message: 'Please confirm your email and sign in before retrying church creation.',
       };
     }
 
-    setAuthAccounts(prev =>
-      prev.map(acc =>
-        acc.email.toLowerCase() === pendingVerification.email.toLowerCase()
-          ? { ...acc, isEmailVerified: true }
-          : acc
-      )
-    );
-    setAuthUser(prev => (prev ? { ...prev, isEmailVerified: true } : prev));
-    setChurches(prev =>
-      prev.map(c =>
-        c.id === pendingVerification.churchId && c.status === 'pending_verification'
-          ? { ...c, status: 'active' }
-          : c
-      )
-    );
-    setPendingVerification(prev => (prev ? { ...prev, isVerified: true } : null));
+    return await finalizePendingRegistration(data.session, pending);
+  };
 
-    return { success: true, message: 'Email address verified successfully.' };
+  const completeRegistrationFromSession = async (input: {
+    adminFullName: string;
+    churchName: string;
+    phone?: string;
+  }) => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
+
+    const { data, error } = await supabase.auth.getSession();
+    if (error || !data.session?.user?.email) {
+      return {
+        success: false,
+        message: 'An authenticated, confirmed session is required to register a church.',
+      };
+    }
+
+    const draft: PendingChurchRegistration = {
+      email: data.session.user.email.toLowerCase(),
+      adminFullName: input.adminFullName.trim(),
+      churchName: input.churchName.trim(),
+      phone: input.phone?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      status: 'ready_to_finalize',
+    };
+
+    setPendingRegistration(draft);
+    return await finalizePendingRegistration(data.session, draft);
+  };
+
+  const clearPendingRegistration = () => {
+    setPendingRegistration(null);
+    setRegistrationFinalizationError(null);
+  };
+
+  const verifyEmail = (_code: string) => {
+    return {
+      success: false,
+      message: 'Verification is handled via your Supabase confirmation email link.',
+    };
   };
 
   const resendVerificationCode = () => {
-    if (!pendingVerification) return;
-    setPendingVerification({
-      ...pendingVerification,
-      verificationCode: '482910',
-    });
+    void resendConfirmationEmail();
   };
 
-  const completeOnboarding = (updates: {
+  const completeOnboarding = (_updates: {
     defaultServiceStartTime: string;
     defaultDoorsOpenTime: string;
     location?: string;
     serviceTimings?: ChurchServiceTiming[];
   }) => {
-    const targetChurchId = pendingVerification?.churchId || activeChurchId;
-    const targetChurch = churches.find(c => c.id === targetChurchId);
-    const today = new Date().toISOString().split('T')[0];
-
-    const updatedTimings =
-      updates.serviceTimings && updates.serviceTimings.length > 0
-        ? updates.serviceTimings
-        : (targetChurch?.serviceTimings || []).map((t, idx) =>
-            t.isPrimary || idx === 0
-              ? {
-                  ...t,
-                  startTime: updates.defaultServiceStartTime,
-                  doorsOpenTime: updates.defaultDoorsOpenTime,
-                  location: updates.location || t.location,
-                }
-              : t
-          );
-
-    const primaryTiming = updatedTimings.find(t => t.isPrimary) || updatedTimings[0];
-
-    setChurches(prev =>
-      prev.map(c =>
-        c.id === targetChurchId
-          ? {
-              ...c,
-              status: 'active',
-              defaultServiceStartTime: primaryTiming?.startTime || updates.defaultServiceStartTime,
-              defaultDoorsOpenTime: primaryTiming?.doorsOpenTime || updates.defaultDoorsOpenTime,
-              serviceTimings: updatedTimings,
-              location: updates.location !== undefined ? updates.location : c.location,
-            }
-          : c
-      )
-    );
-
-    if (updatedTimings.length > 0) {
-      const rebuiltSessions: ServiceSession[] = updatedTimings.map((t, idx) => ({
-        id: `session-${targetChurch?.slug || targetChurchId}-${today}-${idx + 1}`,
-        churchId: targetChurchId,
-        name: t.label,
-        date: today,
-        startTime: t.startTime,
-        doorsOpenTime: t.doorsOpenTime,
-        location: t.location || updates.location || 'Main Sanctuary',
-        targetAttendance: 100,
-      }));
-      setAllSessions(prev => [
-        ...rebuiltSessions,
-        ...prev.filter(s => s.churchId !== targetChurchId),
-      ]);
-      const primaryIdx = Math.max(
-        0,
-        updatedTimings.findIndex(t => t.isPrimary)
-      );
-      setCurrentSessionId(rebuiltSessions[primaryIdx]?.id || rebuiltSessions[0].id);
+    const slug = authUser?.membership?.churchSlug || '';
+    if (slug) {
+      navigate(`/app/${slug}`);
+      return { success: true, redirectPath: `/app/${slug}` };
     }
-
-    const slug = targetChurch?.slug || activeChurch?.slug || 'koinonia-central';
-    setPendingVerification(null);
-    navigate(`/app/${slug}`);
-    return { success: true, redirectPath: `/app/${slug}` };
+    return { success: false, redirectPath: '/verify-email' };
   };
 
   const requestPasswordReset = (email: string) => {
@@ -895,10 +1535,23 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return { success: true, message: 'Your password has been updated. You can now sign in.' };
   };
 
-  const signOut = () => {
-    setAuthUser(null);
-    setPendingVerification(null);
-    navigate('/sign-out');
+  const signOut = async () => {
+    try {
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.auth.signOut();
+        if (error) {
+          console.error('[Supabase Auth] Sign out error:', error.message);
+        }
+      }
+    } finally {
+      setAuthUser(null);
+      setAuthorizedChurch(null);
+      setAuthContextError(null);
+      setPendingVerification(null);
+      setRegistrationFinalizationError(null);
+      localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+      navigate('/sign-out');
+    }
   };
 
   // Church Settings & Super Admin Actions
@@ -1779,15 +2432,25 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
         authUser,
         isAuthenticated,
+        isAuthLoading,
+        authContextError,
         userRole,
         isSuperAdmin,
         isChurchAdmin,
         isAttendanceOfficer,
         pendingVerification,
+        pendingRegistration,
+        isFinalizingRegistration,
+        registrationFinalizationError,
         resetTargetEmail,
 
         signIn,
         registerChurch,
+        resendConfirmationEmail,
+        refreshAuthSession,
+        retryPendingRegistration,
+        completeRegistrationFromSession,
+        clearPendingRegistration,
         verifyEmail,
         resendVerificationCode,
         completeOnboarding,

@@ -9,16 +9,14 @@ import {
   Building2,
   User,
   Phone,
-  MapPin,
   CheckCircle2,
   AlertCircle,
   KeyRound,
   LogOut,
   ShieldCheck,
-  Plus,
-  Trash2,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
-import { ChurchServiceTiming } from '../types/church';
 
 const AuthShell: React.FC<{
   title: string;
@@ -74,20 +72,21 @@ export const SignInPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
-    const res = signIn(email, password);
-    if (!res.success) {
-      setError(res.message);
+    setIsSubmitting(true);
+    try {
+      const res = await signIn(email, password);
+      if (!res.success) {
+        setError(res.message);
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-  };
-
-  const fillCredential = (demoEmail: string, demoPassword: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError(null);
   };
 
   return (
@@ -112,10 +111,11 @@ export const SignInPage: React.FC = () => {
             <input
               type="email"
               required
+              disabled={isSubmitting}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@yourchurch.org"
-              className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
+              className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all disabled:opacity-60"
             />
           </div>
         </div>
@@ -136,66 +136,24 @@ export const SignInPage: React.FC = () => {
             <input
               type="password"
               required
+              disabled={isSubmitting}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
+              className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all disabled:opacity-60"
             />
           </div>
         </div>
 
         <button
           type="submit"
-          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-xs"
+          disabled={isSubmitting}
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-lg transition-colors shadow-xs"
         >
-          <span>Sign In</span>
+          <span>{isSubmitting ? 'Signing In...' : 'Sign In'}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </form>
-
-      {/* Preview Account Helper for Testing the 3 Roles & Multi-Church Flow */}
-      <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Preview Accounts (Frontend Interface)
-        </div>
-        <div className="grid grid-cols-1 gap-1.5 text-xs">
-          <button
-            type="button"
-            onClick={() => fillCredential('admin@koinoniacentral.org', 'Church2026!')}
-            className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition-colors"
-          >
-            <div>
-              <span className="font-semibold text-slate-800 block">Church Administrator (2 Churches)</span>
-              <span className="text-[11px] text-slate-500 font-mono">admin@koinoniacentral.org</span>
-            </div>
-            <span className="text-[11px] font-semibold text-blue-600">Fill</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fillCredential('officer@koinoniacentral.org', 'Officer2026!')}
-            className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition-colors"
-          >
-            <div>
-              <span className="font-semibold text-slate-800 block">Attendance Officer</span>
-              <span className="text-[11px] text-slate-500 font-mono">officer@koinoniacentral.org</span>
-            </div>
-            <span className="text-[11px] font-semibold text-blue-600">Fill</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fillCredential('superadmin@koinoniatime.org', 'Platform2026!')}
-            className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 text-left transition-colors"
-          >
-            <div>
-              <span className="font-semibold text-slate-800 block">Platform Super Administrator</span>
-              <span className="text-[11px] text-slate-500 font-mono">superadmin@koinoniatime.org</span>
-            </div>
-            <span className="text-[11px] font-semibold text-blue-600">Fill</span>
-          </button>
-        </div>
-      </div>
 
       <div className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-600">
         Setting up a new congregation?{' '}
@@ -212,26 +170,25 @@ export const SignInPage: React.FC = () => {
 };
 
 export const RegisterChurchPage: React.FC = () => {
-  const { registerChurch, navigate } = useChurch();
+  const {
+    authUser,
+    isAuthenticated,
+    isAuthLoading,
+    isSuperAdmin,
+    registerChurch,
+    completeRegistrationFromSession,
+    signOut,
+    navigate,
+  } = useChurch();
 
+  const [adminFullName, setAdminFullName] = useState(authUser?.fullName || '');
   const [churchName, setChurchName] = useState('');
-  const [churchEmail, setChurchEmail] = useState('');
-  const [adminFullName, setAdminFullName] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [phone, setPhone] = useState('');
-  const [location, setLocation] = useState('');
-  const [serviceTimings, setServiceTimings] = useState<Omit<ChurchServiceTiming, 'id'>[]>([
-    {
-      label: 'Sunday Morning Worship Service',
-      dayOfWeek: 'Sunday',
-      startTime: '08:00',
-      doorsOpenTime: '07:00',
-      isPrimary: true,
-    },
-  ]);
+  const [phone, setPhone] = useState(authUser?.phone || '');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const previewSlug = useMemo(() => {
     const base = churchName
@@ -242,44 +199,258 @@ export const RegisterChurchPage: React.FC = () => {
     return base || 'your-church-slug';
   }, [churchName]);
 
-  const addDraftTiming = () => {
-    setServiceTimings(prev => [
-      ...prev,
-      {
-        label: `Service ${prev.length + 1}`,
-        dayOfWeek: 'Sunday',
-        startTime: '10:30',
-        doorsOpenTime: '09:45',
-        isPrimary: false,
-      },
-    ]);
-  };
-
-  const updateDraftTiming = (index: number, patch: Partial<Omit<ChurchServiceTiming, 'id'>>) => {
-    setServiceTimings(prev =>
-      prev.map((item, idx) => {
-        if (idx === index) return { ...item, ...patch };
-        if (patch.isPrimary) return { ...item, isPrimary: false };
-        return item;
-      })
+  if (isAuthLoading) {
+    return (
+      <AuthShell
+        title="Register your church"
+        subtitle="Checking your current account session..."
+      >
+        <div className="py-8 flex flex-col items-center gap-3 text-xs text-slate-600">
+          <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
+          <span>Please wait...</span>
+        </div>
+      </AuthShell>
     );
-  };
+  }
 
-  const removeDraftTiming = (index: number) => {
-    setServiceTimings(prev => {
-      if (prev.length <= 1) return prev;
-      const next = prev.filter((_, idx) => idx !== index);
-      if (!next.some(t => t.isPrimary)) {
-        next[0] = { ...next[0], isPrimary: true };
+  // Strictly block ordinary accounts with an existing church membership (and super admins) from registering another church
+  if (isAuthenticated && authUser && isSuperAdmin) {
+    return (
+      <AuthShell
+        title="Platform Administrator Session"
+        subtitle="Platform Super Administrators manage churches from the Platform Console."
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+            You are currently signed in as <span className="font-semibold">{authUser.email}</span> (Platform Super Administrator). Sign out to register an independent Church Administrator account.
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              onClick={() => navigate('/platform')}
+              className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              <span>Open Platform Console</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => void signOut()}
+              className="py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (isAuthenticated && authUser && authUser.membership) {
+    return (
+      <AuthShell
+        title="Church Account Already Linked"
+        subtitle="Each Koinonia Time account belongs to one church workspace."
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 space-y-1.5">
+            <div className="font-semibold">
+              Signed in as {authUser.fullName} ({authUser.email})
+            </div>
+            <p>
+              This account is already assigned to{' '}
+              <span className="font-semibold">{authUser.membership.churchName}</span>. Ordinary accounts cannot register a second church.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            {authUser.membership.status === 'active' ? (
+              <button
+                onClick={() => navigate(`/app/${authUser.membership!.churchSlug}`)}
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                <span>Open My Church Workspace</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                onClick={() => navigate('/verify-email')}
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                <span>View Account Status</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={() => void signOut()}
+              className="py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Sign Out to Register New
+            </button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  // Authenticated user with confirmed email and no church yet can finalize directly without password
+  if (isAuthenticated && authUser && !authUser.membership) {
+    if (!authUser.isEmailVerified) {
+      return (
+        <AuthShell
+          title="Confirm your email first"
+          subtitle="Verify your email address before creating your church workspace."
+        >
+          <div className="space-y-4 text-xs text-slate-600">
+            <p>
+              Signed in as <span className="font-semibold text-slate-900">{authUser.email}</span>. Continue to the verification screen to confirm your email.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => navigate('/verify-email')}
+                className="flex-1 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                Go to Verification
+              </button>
+              <button
+                onClick={() => void signOut()}
+                className="py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </AuthShell>
+      );
+    }
+
+    const handleCompleteSessionRegistration = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (isSubmitting) return;
+      setError(null);
+      if (!adminFullName.trim() || !churchName.trim()) {
+        setError('Please enter both your full name and church name.');
+        return;
       }
-      return next;
-    });
-  };
+      setIsSubmitting(true);
+      try {
+        const res = await completeRegistrationFromSession({
+          adminFullName,
+          churchName,
+          phone,
+        });
+        if (!res.success) {
+          setError(res.message);
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+    };
 
-  const handleSubmit = (e: React.FormEvent) => {
+    return (
+      <AuthShell
+        title="Complete your church registration"
+        subtitle={`Create your dedicated church workspace for ${authUser.email}.`}
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleCompleteSessionRegistration} className="space-y-4">
+          {error && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-blue-900">Your Dedicated Workspace URL</span>
+            <span className="font-mono text-blue-700 font-semibold break-all">
+              koinoniatime.org/app/{previewSlug}
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Administrator Full Name *
+            </label>
+            <div className="relative">
+              <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                required
+                disabled={isSubmitting}
+                value={adminFullName}
+                onChange={(e) => setAdminFullName(e.target.value)}
+                placeholder="Pastor / Lead Administrator"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Church Name *
+            </label>
+            <div className="relative">
+              <Building2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                required
+                disabled={isSubmitting}
+                value={churchName}
+                onChange={(e) => setChurchName(e.target.value)}
+                placeholder="e.g. Redeemer City Sanctuary"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Phone Number <span className="text-slate-400 font-normal">(optional)</span>
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="tel"
+                disabled={isSubmitting}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="(555) 234-8000"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl transition-colors shadow-sm"
+          >
+            <span>{isSubmitting ? 'Creating Church Workspace...' : 'Create Church Workspace'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+
+          <div className="text-center pt-2">
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="text-xs font-semibold text-slate-500 hover:text-rose-600"
+            >
+              Sign out and use another email
+            </button>
+          </div>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
 
+    if (!adminFullName.trim() || !churchName.trim() || !email.trim()) {
+      setError('Please complete all required registration fields.');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
@@ -288,35 +459,30 @@ export const RegisterChurchPage: React.FC = () => {
       setError('Password and confirmation do not match.');
       return;
     }
-    if (serviceTimings.some(t => !t.startTime || !t.doorsOpenTime || !t.label.trim())) {
-      setError('Please complete the service name, start time, and doors open time for each timing.');
-      return;
-    }
 
-    const res = registerChurch({
-      churchName,
-      churchEmail,
-      adminFullName,
-      adminEmail,
-      password,
-      phone,
-      location,
-      serviceTimings: serviceTimings.map(t => ({
-        ...t,
-        location: location.trim() || 'Main Sanctuary',
-      })),
-    });
+    setIsSubmitting(true);
+    try {
+      const res = await registerChurch({
+        adminFullName,
+        churchName,
+        email,
+        password,
+        phone,
+      });
 
-    if (!res.success) {
-      setError(res.message);
+      if (!res.success) {
+        setError(res.message);
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
     <AuthShell
       title="Register your church"
-      subtitle="Create a dedicated church workspace, reserve your unique URL slug, and choose your church service timings."
-      maxWidthClass="max-w-2xl"
+      subtitle="Create your Church Administrator account and launch your congregation’s private workspace."
+      maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         {error && (
@@ -334,287 +500,127 @@ export const RegisterChurchPage: React.FC = () => {
           </span>
         </div>
 
-        {/* Section 1: Church Information */}
-        <div className="space-y-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Church Details
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Church Name *
-              </label>
-              <div className="relative">
-                <Building2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  required
-                  value={churchName}
-                  onChange={(e) => setChurchName(e.target.value)}
-                  placeholder="e.g. Redeemer City Sanctuary"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Church Official Email *
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="email"
-                  required
-                  value={churchEmail}
-                  onChange={(e) => setChurchEmail(e.target.value)}
-                  placeholder="office@yourchurch.org"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Telephone Number <span className="text-slate-400 font-normal">(optional)</span>
-              </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="(555) 234-8000"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Church Location <span className="text-slate-400 font-normal">(optional)</span>
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="City, State or Campus Address"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Administrator Full Name *
+            </label>
+            <div className="relative">
+              <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                required
+                disabled={isSubmitting}
+                value={adminFullName}
+                onChange={(e) => setAdminFullName(e.target.value)}
+                placeholder="Pastor / Lead Administrator"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
             </div>
           </div>
-        </div>
 
-        {/* Section 2: Primary Administrator Account */}
-        <div className="pt-4 border-t border-slate-100 space-y-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Church Administrator Account
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Church Name *
+            </label>
+            <div className="relative">
+              <Building2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                required
+                disabled={isSubmitting}
+                value={churchName}
+                onChange={(e) => setChurchName(e.target.value)}
+                placeholder="e.g. Redeemer City Sanctuary"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Administrator Full Name *
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  required
-                  value={adminFullName}
-                  onChange={(e) => setAdminFullName(e.target.value)}
-                  placeholder="Pastor / Lead Administrator"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Email Address *
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="email"
+                required
+                disabled={isSubmitting}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@yourchurch.org"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Administrator Email *
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="email"
-                  required
-                  value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
-                  placeholder="admin@yourchurch.org"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Phone Number <span className="text-slate-400 font-normal">(optional)</span>
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="tel"
+                disabled={isSubmitting}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="(555) 234-8000"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Password *
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Password *
+            </label>
+            <div className="relative">
+              <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="password"
+                required
+                minLength={8}
+                disabled={isSubmitting}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 8 characters"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Confirm Password *
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Confirm Password *
+            </label>
+            <div className="relative">
+              <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="password"
+                required
+                minLength={8}
+                disabled={isSubmitting}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter password"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white disabled:opacity-60"
+              />
             </div>
           </div>
         </div>
 
-        {/* Section 3: Church Service Timings */}
-        <div className="pt-4 border-t border-slate-100 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Church Service Timings *
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Choose your church’s worship service schedule. You can add multiple services now or anytime later.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={addDraftTiming}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors self-start sm:self-auto shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Another Timing</span>
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {serviceTimings.map((timing, index) => (
-              <div
-                key={index}
-                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <span>Service Timing #{index + 1}</span>
-                    {timing.isPrimary && (
-                      <span className="text-[11px] font-semibold text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
-                        Primary
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {!timing.isPrimary && (
-                      <button
-                        type="button"
-                        onClick={() => updateDraftTiming(index, { isPrimary: true })}
-                        className="text-[11px] font-semibold text-blue-600 hover:underline"
-                      >
-                        Set as Primary
-                      </button>
-                    )}
-                    {serviceTimings.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeDraftTiming(index)}
-                        title="Remove service timing"
-                        className="text-slate-400 hover:text-rose-600 transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
-                  <div className="sm:col-span-5">
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Service Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={timing.label}
-                      onChange={(e) => updateDraftTiming(index, { label: e.target.value })}
-                      placeholder="e.g. Sunday First Service"
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Day
-                    </label>
-                    <select
-                      value={timing.dayOfWeek}
-                      onChange={(e) => updateDraftTiming(index, { dayOfWeek: e.target.value })}
-                      className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    >
-                      <option value="Sunday">Sunday</option>
-                      <option value="Wednesday">Wednesday</option>
-                      <option value="Friday">Friday</option>
-                      <option value="Saturday">Saturday</option>
-                      <option value="Special">Special / Other</option>
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Doors Open *
-                    </label>
-                    <input
-                      type="time"
-                      required
-                      value={timing.doorsOpenTime}
-                      onChange={(e) => updateDraftTiming(index, { doorsOpenTime: e.target.value })}
-                      className="w-full px-2 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Service Start *
-                    </label>
-                    <input
-                      type="time"
-                      required
-                      value={timing.startTime}
-                      onChange={(e) => updateDraftTiming(index, { startTime: e.target.value })}
-                      className="w-full px-2 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <p className="text-xs text-slate-500">
+          You can configure your church’s Sunday and midweek service timings inside Church Settings immediately after your workspace is activated.
+        </p>
 
         <button
           type="submit"
-          className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors shadow-sm"
+          disabled={isSubmitting}
+          className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl transition-colors shadow-sm"
         >
-          <span>Create Church Workspace</span>
+          <span>{isSubmitting ? 'Registering Church...' : 'Create Church Account'}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </form>
@@ -635,329 +641,504 @@ export const RegisterChurchPage: React.FC = () => {
 
 export const VerifyEmailAndOnboardingPage: React.FC = () => {
   const {
-    pendingVerification,
-    activeChurch,
-    verifyEmail,
-    resendVerificationCode,
-    completeOnboarding,
+    authUser,
+    isAuthenticated,
+    isAuthLoading,
+    isSuperAdmin,
+    authContextError,
+    pendingRegistration,
+    isFinalizingRegistration,
+    registrationFinalizationError,
+    resendConfirmationEmail,
+    refreshAuthSession,
+    retryPendingRegistration,
+    completeRegistrationFromSession,
+    clearPendingRegistration,
+    signOut,
     navigate,
   } = useChurch();
 
-  const [code, setCode] = useState(pendingVerification?.verificationCode || '482910');
-  const [error, setError] = useState<string | null>(null);
-  const [resentNotice, setResentNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
 
-  const [onboardingTimings, setOnboardingTimings] = useState<ChurchServiceTiming[]>(() => {
-    if (activeChurch?.serviceTimings && activeChurch.serviceTimings.length > 0) {
-      return activeChurch.serviceTimings;
+  const [fallbackAdminName, setFallbackAdminName] = useState(authUser?.fullName || '');
+  const [fallbackChurchName, setFallbackChurchName] = useState('');
+  const [fallbackPhone, setFallbackPhone] = useState(authUser?.phone || '');
+
+  const handleResend = async () => {
+    if (isBusy) return;
+    setNotice(null);
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      const res = await resendConfirmationEmail();
+      if (res.success) {
+        setNotice(res.message);
+      } else {
+        setActionError(res.message);
+      }
+    } finally {
+      setIsBusy(false);
     }
-    return [
-      {
-        id: 'timing-onboard-1',
-        label: 'Sunday Morning Worship Service',
-        dayOfWeek: 'Sunday',
-        startTime: activeChurch?.defaultServiceStartTime || '08:00',
-        doorsOpenTime: activeChurch?.defaultDoorsOpenTime || '07:00',
-        location: activeChurch?.location || 'Main Sanctuary',
-        isPrimary: true,
-      },
-    ];
-  });
-  const [campusLocation, setCampusLocation] = useState(activeChurch?.location || 'Main Sanctuary');
+  };
 
-  if (!pendingVerification) {
+  const handleRefresh = async () => {
+    if (isBusy) return;
+    setNotice(null);
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      const res = await refreshAuthSession();
+      if (res.success) {
+        setNotice(res.message);
+      } else {
+        setActionError(res.message);
+      }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleRetrySetup = async () => {
+    if (isBusy) return;
+    setNotice(null);
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      const res = await retryPendingRegistration();
+      if (!res.success) {
+        setActionError(res.message);
+      }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleCompleteFromSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isBusy) return;
+    setNotice(null);
+    setActionError(null);
+    if (!fallbackAdminName.trim() || !fallbackChurchName.trim()) {
+      setActionError('Please enter your administrator name and church name.');
+      return;
+    }
+    setIsBusy(true);
+    try {
+      const res = await completeRegistrationFromSession({
+        adminFullName: fallbackAdminName,
+        churchName: fallbackChurchName,
+        phone: fallbackPhone,
+      });
+      if (!res.success) {
+        setActionError(res.message);
+      }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  if (isAuthLoading || isFinalizingRegistration) {
     return (
       <AuthShell
-        title="Email verification"
-        subtitle="Confirm your administrator email address to activate your church workspace."
+        title={isFinalizingRegistration ? 'Activating your church workspace' : 'Checking account session'}
+        subtitle={
+          isFinalizingRegistration
+            ? 'Creating your church record and assigning your Church Administrator workspace...'
+            : 'Verifying your authentication and church membership status...'
+        }
       >
-        <div className="space-y-4 text-sm text-slate-600">
-          <p>
-            No active verification request was found in this browser session. Register a church or sign in to continue.
+        <div className="py-10 flex flex-col items-center gap-3 text-center">
+          <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+          <p className="text-xs font-medium text-slate-600">
+            {isFinalizingRegistration
+              ? 'Setting up your isolated church workspace in Supabase...'
+              : 'Restoring your session...'}
           </p>
-          <div className="flex items-center gap-3">
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (isAuthenticated && isSuperAdmin) {
+    return (
+      <AuthShell
+        title="Platform Super Administrator"
+        subtitle="Your account has platform-wide administrative access."
+      >
+        <div className="space-y-4">
+          <button
+            onClick={() => navigate('/platform')}
+            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+          >
+            <span>Open Platform Console</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (isAuthenticated && authUser?.membership) {
+    const membership = authUser.membership;
+
+    if (membership.status === 'active') {
+      return (
+        <AuthShell
+          title="Your church workspace is ready"
+          subtitle={`Signed in as ${authUser.fullName} for ${membership.churchName}.`}
+        >
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-semibold">{membership.churchName}</div>
+                <p className="mt-0.5 text-emerald-800">
+                  Your workspace <span className="font-mono">/app/{membership.churchSlug}</span> is active.
+                </p>
+              </div>
+            </div>
             <button
-              onClick={() => navigate('/register')}
-              className="flex-1 py-2.5 px-4 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg text-center"
+              onClick={() =>
+                navigate(
+                  membership.role === 'attendance_officer'
+                    ? `/app/${membership.churchSlug}/attendance`
+                    : `/app/${membership.churchSlug}`
+                )
+              }
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
             >
-              Register Your Church
+              <span>Enter Church Workspace</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
+          </div>
+        </AuthShell>
+      );
+    }
+
+    return (
+      <AuthShell
+        title="Membership Inactive"
+        subtitle={`Your membership for ${membership.churchName} is currently ${membership.status}.`}
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Workspace access requires an active church membership. Contact your Church Administrator or Koinonia Time support for assistance.
+          </div>
+          <button
+            onClick={() => void signOut()}
+            className="w-full py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+          >
+            Sign Out
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  // Case: Authenticated user with confirmed email and NO church membership yet
+  if (isAuthenticated && authUser && !authUser.membership) {
+    if (!authUser.isEmailVerified) {
+      return (
+        <AuthShell
+          title="Confirm your email address"
+          subtitle={`A confirmation link was sent to ${authUser.email}.`}
+        >
+          <div className="space-y-4">
+            {(actionError || authContextError) && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{actionError || authContextError}</span>
+              </div>
+            )}
+            {notice && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                {notice}
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-900 space-y-1.5">
+              <div className="font-semibold">Waiting for Email Confirmation</div>
+              <p className="text-blue-800">
+                Open the confirmation link sent to <span className="font-semibold">{authUser.email}</span>, then click Continue below.
+              </p>
+            </div>
+
             <button
-              onClick={() => navigate('/sign-in')}
-              className="flex-1 py-2.5 px-4 font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg text-center"
+              type="button"
+              disabled={isBusy}
+              onClick={handleRefresh}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-lg"
             >
-              Sign In
+              <RefreshCw className={`w-4 h-4 ${isBusy ? 'animate-spin' : ''}`} />
+              <span>I’ve Confirmed My Email — Continue</span>
             </button>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleResend}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                Resend Confirmation Email
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="text-xs font-semibold text-slate-500 hover:text-rose-600"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </AuthShell>
+      );
+    }
+
+    // Confirmed email with a pending church draft that encountered an error or needs retry
+    if (pendingRegistration && pendingRegistration.email.toLowerCase() === authUser.email.toLowerCase()) {
+      return (
+        <AuthShell
+          title="Finalize your church workspace"
+          subtitle={`Your email ${authUser.email} is confirmed. Complete setup for ${pendingRegistration.churchName}.`}
+        >
+          <div className="space-y-4">
+            {(actionError || registrationFinalizationError || authContextError) && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{actionError || registrationFinalizationError || authContextError}</span>
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+              <div>
+                <span className="font-semibold text-slate-900">Church:</span>{' '}
+                {pendingRegistration.churchName}
+              </div>
+              <div>
+                <span className="font-semibold text-slate-900">Administrator:</span>{' '}
+                {pendingRegistration.adminFullName}
+              </div>
+              {pendingRegistration.phone && (
+                <div>
+                  <span className="font-semibold text-slate-900">Phone:</span>{' '}
+                  {pendingRegistration.phone}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleRetrySetup}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-lg"
+            >
+              <span>{isBusy ? 'Creating Workspace...' : 'Create Church Workspace'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                onClick={clearPendingRegistration}
+                className="font-semibold text-slate-600 hover:text-blue-600"
+              >
+                Edit Church Details
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="font-semibold text-slate-500 hover:text-rose-600"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </AuthShell>
+      );
+    }
+
+    // Confirmed email without local pending draft (e.g., confirmed from a different device/browser)
+    return (
+      <AuthShell
+        title="Complete church workspace setup"
+        subtitle={`Your account (${authUser.email}) is verified, but does not belong to a church yet.`}
+      >
+        <form onSubmit={handleCompleteFromSession} className="space-y-4">
+          {(actionError || registrationFinalizationError || authContextError) && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{actionError || registrationFinalizationError || authContextError}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Administrator Full Name *
+            </label>
+            <input
+              type="text"
+              required
+              disabled={isBusy}
+              value={fallbackAdminName}
+              onChange={(e) => setFallbackAdminName(e.target.value)}
+              placeholder="Pastor / Lead Administrator"
+              className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Church Name *
+            </label>
+            <input
+              type="text"
+              required
+              disabled={isBusy}
+              value={fallbackChurchName}
+              onChange={(e) => setFallbackChurchName(e.target.value)}
+              placeholder="e.g. Redeemer City Sanctuary"
+              className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Phone Number <span className="text-slate-400 font-normal">(optional)</span>
+            </label>
+            <input
+              type="tel"
+              disabled={isBusy}
+              value={fallbackPhone}
+              onChange={(e) => setFallbackPhone(e.target.value)}
+              placeholder="(555) 234-8000"
+              className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isBusy}
+            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-lg"
+          >
+            <span>{isBusy ? 'Creating Church Workspace...' : 'Create Church Workspace'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+
+          <div className="text-center pt-1">
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="text-xs font-semibold text-slate-500 hover:text-rose-600"
+            >
+              Sign Out
+            </button>
+          </div>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  // Unauthenticated user awaiting Supabase confirmation email after submitting registration
+  if (pendingRegistration) {
+    return (
+      <AuthShell
+        title="Check your email to confirm"
+        subtitle={`We sent a confirmation link to ${pendingRegistration.email}.`}
+      >
+        <div className="space-y-4">
+          {actionError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{actionError}</span>
+            </div>
+          )}
+
+          {notice && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+              {notice}
+            </div>
+          )}
+
+          <div className="p-4 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-900 space-y-2">
+            <div className="font-semibold">
+              Pending Workspace: {pendingRegistration.churchName}
+            </div>
+            <p className="text-blue-800">
+              Click the confirmation link in your email inbox. Once confirmed, your church workspace and Church Administrator access will be activated automatically.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={handleRefresh}
+            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-lg transition-colors"
+          >
+            <RefreshCw className={`w-4 h-4 ${isBusy ? 'animate-spin' : ''}`} />
+            <span>I’ve Confirmed My Email — Continue</span>
+          </button>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleResend}
+              className="font-semibold text-blue-600 hover:underline"
+            >
+              Resend Confirmation Email
+            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate('/sign-in')}
+                className="font-semibold text-slate-600 hover:text-blue-600"
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearPendingRegistration();
+                  navigate('/register');
+                }}
+                className="font-semibold text-slate-500 hover:text-rose-600"
+              >
+                Start Over
+              </button>
+            </div>
           </div>
         </div>
       </AuthShell>
     );
   }
 
-  const handleVerifySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const res = verifyEmail(code);
-    if (!res.success) {
-      setError(res.message);
-    } else if (activeChurch?.serviceTimings && activeChurch.serviceTimings.length > 0) {
-      setOnboardingTimings(activeChurch.serviceTimings);
-    }
-  };
-
-  const handleAddOnboardingTiming = () => {
-    setOnboardingTimings(prev => [
-      ...prev,
-      {
-        id: `timing-onboard-${Date.now().toString(36)}`,
-        label: `Service ${prev.length + 1}`,
-        dayOfWeek: 'Sunday',
-        startTime: '10:30',
-        doorsOpenTime: '09:45',
-        location: campusLocation || 'Main Sanctuary',
-        isPrimary: false,
-      },
-    ]);
-  };
-
-  const handleUpdateOnboardingTiming = (index: number, patch: Partial<ChurchServiceTiming>) => {
-    setOnboardingTimings(prev =>
-      prev.map((item, idx) => {
-        if (idx === index) return { ...item, ...patch };
-        if (patch.isPrimary) return { ...item, isPrimary: false };
-        return item;
-      })
-    );
-  };
-
-  const handleRemoveOnboardingTiming = (index: number) => {
-    setOnboardingTimings(prev => {
-      if (prev.length <= 1) return prev;
-      const next = prev.filter((_, idx) => idx !== index);
-      if (!next.some(t => t.isPrimary)) {
-        next[0] = { ...next[0], isPrimary: true };
-      }
-      return next;
-    });
-  };
-
-  const handleOnboardingSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const primary = onboardingTimings.find(t => t.isPrimary) || onboardingTimings[0];
-    completeOnboarding({
-      defaultServiceStartTime: primary.startTime,
-      defaultDoorsOpenTime: primary.doorsOpenTime,
-      location: campusLocation,
-      serviceTimings: onboardingTimings.map(t => ({
-        ...t,
-        location: t.location || campusLocation || 'Main Sanctuary',
-      })),
-    });
-  };
-
   return (
     <AuthShell
-      title={pendingVerification.isVerified ? 'Complete church onboarding' : 'Verify your administrator email'}
-      subtitle={
-        pendingVerification.isVerified
-          ? `Review or add service timings for ${pendingVerification.churchName}.`
-          : `We prepared a 6-digit verification code for ${pendingVerification.email}.`
-      }
-      maxWidthClass="max-w-xl"
+      title="Email verification"
+      subtitle="Confirm your administrator email address to activate your church workspace."
     >
-      {/* 2-step indicator */}
-      <div className="flex items-center gap-3 pb-5 mb-5 border-b border-slate-100 text-xs font-semibold">
-        <span className={pendingVerification.isVerified ? 'text-emerald-700' : 'text-blue-600'}>
-          1. Email Verification
-        </span>
-        <span className="text-slate-300">/</span>
-        <span className={pendingVerification.isVerified ? 'text-blue-600' : 'text-slate-400'}>
-          2. Church Service Timings
-        </span>
+      <div className="space-y-4 text-sm text-slate-600">
+        <p>
+          No pending church verification was found in this browser session. Register a church or sign in to continue.
+        </p>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => navigate('/register')}
+            className="flex-1 py-2.5 px-4 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg text-center"
+          >
+            Register Your Church
+          </button>
+          <button
+            onClick={() => navigate('/sign-in')}
+            className="flex-1 py-2.5 px-4 font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg text-center"
+          >
+            Sign In
+          </button>
+        </div>
       </div>
-
-      {!pendingVerification.isVerified ? (
-        <form onSubmit={handleVerifySubmit} className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-900 space-y-1">
-            <div className="font-semibold">Frontend Verification Preview</div>
-            <p className="text-blue-800">
-              Your workspace <span className="font-mono font-semibold">/app/{pendingVerification.churchSlug}</span> is reserved. Enter code{' '}
-              <span className="font-mono font-bold text-blue-950">{pendingVerification.verificationCode}</span> below to verify.
-            </p>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
-              {error}
-            </div>
-          )}
-
-          {resentNotice && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-              {resentNotice}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              6-Digit Verification Code
-            </label>
-            <input
-              type="text"
-              maxLength={6}
-              required
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="w-full px-4 py-3 text-center text-lg font-mono font-bold tracking-[0.35em] bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
-          >
-            <span>Verify Email &amp; Continue</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-
-          <div className="text-center">
-            <button
-              type="button"
-              onClick={() => {
-                resendVerificationCode();
-                setResentNotice(`Verification code ${pendingVerification.verificationCode} refreshed.`);
-              }}
-              className="text-xs font-semibold text-slate-500 hover:text-blue-600"
-            >
-              Resend verification code
-            </button>
-          </div>
-        </form>
-      ) : (
-        <form onSubmit={handleOnboardingSubmit} className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
-              Email verified. Four starter service groups and your workspace{' '}
-              <span className="font-mono font-semibold">/app/{pendingVerification.churchSlug}</span> are ready.
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Confirm or Add Church Service Timings
-            </div>
-            <button
-              type="button"
-              onClick={handleAddOnboardingTiming}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Timing</span>
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {onboardingTimings.map((t, idx) => (
-              <div key={t.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-700">
-                    {t.isPrimary ? 'Primary Service Timing' : `Additional Service #${idx + 1}`}
-                  </span>
-                  <div className="flex items-center gap-3">
-                    {!t.isPrimary && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateOnboardingTiming(idx, { isPrimary: true })}
-                        className="text-[11px] font-semibold text-blue-600 hover:underline"
-                      >
-                        Make Primary
-                      </button>
-                    )}
-                    {onboardingTimings.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveOnboardingTiming(idx)}
-                        className="text-slate-400 hover:text-rose-600"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-5">
-                    <label className="block font-semibold text-slate-700 mb-1">Service Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={t.label}
-                      onChange={(e) => handleUpdateOnboardingTiming(idx, { label: e.target.value })}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900"
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label className="block font-semibold text-slate-700 mb-1">Day</label>
-                    <select
-                      value={t.dayOfWeek}
-                      onChange={(e) => handleUpdateOnboardingTiming(idx, { dayOfWeek: e.target.value })}
-                      className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900"
-                    >
-                      <option value="Sunday">Sunday</option>
-                      <option value="Wednesday">Wednesday</option>
-                      <option value="Friday">Friday</option>
-                      <option value="Saturday">Saturday</option>
-                      <option value="Special">Special</option>
-                    </select>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-slate-700 mb-1">Doors</label>
-                    <input
-                      type="time"
-                      required
-                      value={t.doorsOpenTime}
-                      onChange={(e) => handleUpdateOnboardingTiming(idx, { doorsOpenTime: e.target.value })}
-                      className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-slate-700 mb-1">Start</label>
-                    <input
-                      type="time"
-                      required
-                      value={t.startTime}
-                      onChange={(e) => handleUpdateOnboardingTiming(idx, { startTime: e.target.value })}
-                      className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900"
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Primary Sanctuary / Campus Location
-            </label>
-            <input
-              type="text"
-              value={campusLocation}
-              onChange={(e) => setCampusLocation(e.target.value)}
-              placeholder="e.g. Main Sanctuary"
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors"
-          >
-            <span>Enter Church Workspace</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-      )}
     </AuthShell>
   );
 };

@@ -31,19 +31,51 @@ export interface ChurchWorkspace {
   memberCountEstimate?: number;
 }
 
+export interface ChurchMembership {
+  id: string;
+  userId: string;
+  churchId: string;
+  churchSlug: string;
+  churchName: string;
+  role: 'church_admin' | 'attendance_officer';
+  status: 'active' | 'invited' | 'inactive';
+  assignedStation?: string;
+  createdAt?: string;
+}
+
+export interface PendingChurchRegistration {
+  email: string;
+  adminFullName: string;
+  churchName: string;
+  phone?: string;
+  location?: string;
+  createdAt: string;
+  status: 'awaiting_verification' | 'ready_to_finalize';
+}
+
 export interface AuthUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole | null;
+  isPlatformSuperAdmin: boolean;
+  isEmailVerified: boolean;
+  membership: ChurchMembership | null;
+  churchIds: string[]; // Strictly derived from DB membership (max 1 for ordinary users; all for super_admin)
+  title: string;
+  phone?: string;
+}
+
+export interface AuthAccountRecord {
   id: string;
   fullName: string;
   email: string;
   role: UserRole;
   isEmailVerified: boolean;
-  churchIds: string[]; // Churches this user belongs to (empty or all for super_admin)
+  churchIds: string[];
   title: string;
   phone?: string;
-}
-
-export interface AuthAccountRecord extends AuthUser {
-  passwordHash: string; // Frontend demo validation only; backend auth configured separately
+  passwordHash: string; // Legacy seed/reset type only; login and registration use Supabase Auth
 }
 
 export interface AttendanceOfficer {

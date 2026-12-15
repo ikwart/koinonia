@@ -8,12 +8,12 @@ import {
   ArrowRight,
   Users,
   LogOut,
-  Plus,
 } from 'lucide-react';
 
 export const ChurchSelectorPage: React.FC = () => {
   const {
     authUser,
+    isSuperAdmin,
     userChurches,
     allMembers,
     allGroups,
@@ -21,6 +21,43 @@ export const ChurchSelectorPage: React.FC = () => {
     signOut,
     navigate,
   } = useChurch();
+
+  if (!isSuperAdmin) {
+    const membership = authUser?.membership;
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
+          <h2 className="text-xl font-bold text-slate-900">Single-Church Access</h2>
+          <p className="text-sm text-slate-600">
+            Ordinary accounts belong to a single church workspace and cannot browse or switch between churches.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            {membership?.status === 'active' ? (
+              <button
+                onClick={() => navigate(`/app/${membership.churchSlug}`)}
+                className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                Open {membership.churchName}
+              </button>
+            ) : (
+              <button
+                onClick={() => navigate('/verify-email')}
+                className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                Complete Account Setup
+              </button>
+            )}
+            <button
+              onClick={() => void signOut()}
+              className="flex-1 py-2.5 px-4 text-xs font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-blue-50/50 via-white to-slate-50 flex flex-col">
@@ -53,23 +90,15 @@ export const ChurchSelectorPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <div className="text-xs font-bold uppercase tracking-wider text-blue-600">
-              Multi-Church Access
+              Platform Administration
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
               Select a church workspace
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Your account is connected to {userChurches.length} independent church workspaces. Choose one to open its attendance dashboard.
+              Inspect any of the {userChurches.length} registered church workspaces on the platform.
             </p>
           </div>
-
-          <button
-            onClick={() => navigate('/register')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Register Another Church</span>
-          </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
