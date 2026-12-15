@@ -1,50 +1,120 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ChurchProvider, useChurch } from './context/ChurchContext';
-import { Navbar, NavigationTab } from './components/Navbar';
+import { PublicHomePage } from './components/PublicHomePage';
+import {
+  SignInPage,
+  RegisterChurchPage,
+  VerifyEmailAndOnboardingPage,
+  ForgotPasswordPage,
+  ResetPasswordPage,
+  SignOutPage,
+} from './components/AuthPages';
+import { ChurchSelectorPage } from './components/ChurchSelectorPage';
+import { SuperAdminConsole } from './components/SuperAdminConsole';
+import { ChurchSettingsModule } from './components/ChurchSettingsModule';
+import { Navbar, WorkspaceSection } from './components/Navbar';
 import { CheckInStation } from './components/CheckInStation';
 import { GroupAttendanceView } from './components/GroupAttendanceView';
 import { GroupManagementModule } from './components/GroupManagementModule';
 import { ReportingAnalyticsModule } from './components/ReportingAnalyticsModule';
 import { LeadershipInsights } from './components/LeadershipInsights';
 import { MemberDirectory } from './components/MemberDirectory';
-import { MemberPortalView } from './components/MemberPortalView';
 import { KioskMode } from './components/KioskMode';
 import { AddMemberModal } from './components/AddMemberModal';
 import { MemberProfileModal } from './components/MemberProfileModal';
 import { PrintReportModal } from './components/PrintReportModal';
-import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import { ChurchMember } from './types/church';
-import { RotateCcw, Shield } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
-function ChurchAppContent() {
+function ChurchWorkspaceShell({
+  churchSlug,
+  section,
+}: {
+  churchSlug: string;
+  section: WorkspaceSection;
+}) {
   const {
-    resetToDefaultData,
+    churches,
+    activeChurch,
+    selectChurch,
+    authUser,
+    isSuperAdmin,
+    isChurchAdmin,
+    userChurches,
     currentSession,
-    currentUser,
-    isAdministrator,
-    isGroupLeader,
-    isRegularMember,
+    resetToDefaultData,
+    navigate,
   } = useChurch();
 
-  const [activeTab, setActiveTab] = useState<NavigationTab>('checkin');
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState<ChurchMember | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
-  const [isRoleSwitcherOpen, setIsRoleSwitcherOpen] = useState(false);
 
-  // Sync active tab when user switches role
+  // Sub-views inside Groups and Reports so all existing modules remain accessible
+  const [groupsSubView, setGroupsSubView] = useState<'turnout' | 'manage'>('turnout');
+  const [reportsSubView, setReportsSubView] = useState<'analytics' | 'insights'>('analytics');
+
+  const targetChurch = useMemo(
+    () => churches.find(c => c.slug === churchSlug),
+    [churches, churchSlug]
+  );
+
   useEffect(() => {
-    if (isRegularMember) {
-      setActiveTab('member-portal');
-    } else if (activeTab === 'member-portal') {
-      setActiveTab('checkin');
+    if (targetChurch && activeChurch?.id !== targetChurch.id) {
+      selectChurch(targetChurch.id, false);
     }
-  }, [currentUser.role]);
+  }, [targetChurch, activeChurch, selectChurch]);
 
-  if (activeTab === 'kiosk') {
+  // Verify access to this church slug
+  const hasAccessToChurch = useMemo(() => {
+    if (!targetChurch || !authUser) return false;
+    if (isSuperAdmin) return true;
+    return authUser.churchIds.includes(targetChurch.id);
+  }, [targetChurch, authUser, isSuperAdmin]);
+
+  if (!targetChurch || !hasAccessToChurch) {
     return (
-      <div className="p-4 min-h-screen bg-slate-900 flex flex-col justify-center">
-        <KioskMode onExitKiosk={() => setActiveTab(isRegularMember ? 'member-portal' : 'checkin')} />
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
+          <h2 className="text-xl font-bold text-slate-900">Workspace Unavailable</h2>
+          <p className="text-sm text-slate-600">
+            The church workspace <span className="font-mono text-blue-600">/app/{churchSlug}</span> could not be opened for your account.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            {userChurches.length > 0 && (
+              <button
+                onClick={() =>
+                  navigate(
+                    userChurches.length > 1
+                      ? '/select-church'
+                      : `/app/${userChurches[0].slug}`
+                  )
+                }
+                className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                Open My Church
+              </button>
+            )}
+            <button
+              onClick={() => navigate('/')}
+              className="flex-1 py-2.5 px-4 text-xs font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Return Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Enforce role restriction: Attendance Officers cannot access /settings
+  const effectiveSection: WorkspaceSection =
+    section === 'settings' && !isChurchAdmin && !isSuperAdmin ? 'attendance' : section;
+
+  if (effectiveSection === 'kiosk') {
+    return (
+      <div className="p-4 min-h-screen bg-slate-950 flex flex-col justify-center">
+        <KioskMode onExitKiosk={() => navigate(`/app/${churchSlug}/attendance`)} />
       </div>
     );
   }
@@ -52,109 +122,235 @@ function ChurchAppContent() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
       <Navbar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        activeSection={effectiveSection}
+        churchSlug={churchSlug}
         onOpenReportModal={() => setIsPrintModalOpen(true)}
-        onOpenRoleSwitcher={() => setIsRoleSwitcherOpen(true)}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {activeTab === 'checkin' && (
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {(effectiveSection === 'overview' || effectiveSection === 'attendance') && (
           <CheckInStation
             onOpenAddMember={() => setIsAddMemberOpen(true)}
             onOpenMemberProfile={(m) => setSelectedMember(m)}
           />
         )}
 
-        {activeTab === 'groups' && (
-          <GroupAttendanceView
-            onOpenMemberProfile={(m) => setSelectedMember(m)}
-          />
-        )}
-
-        {activeTab === 'group-mgmt' && isAdministrator && (
-          <GroupManagementModule />
-        )}
-
-        {activeTab === 'analytics' && (
-          <ReportingAnalyticsModule
-            onOpenMemberProfile={(m) => setSelectedMember(m)}
-          />
-        )}
-
-        {activeTab === 'insights' && isAdministrator && (
-          <LeadershipInsights
-            onOpenReportModal={() => setIsPrintModalOpen(true)}
-          />
-        )}
-
-        {activeTab === 'members' && (
+        {effectiveSection === 'members' && (
           <MemberDirectory
             onOpenAddMember={() => setIsAddMemberOpen(true)}
             onOpenMemberProfile={(m) => setSelectedMember(m)}
           />
         )}
 
-        {activeTab === 'member-portal' && (
-          <MemberPortalView />
+        {effectiveSection === 'groups' && (
+          <div className="space-y-5">
+            {(isChurchAdmin || isSuperAdmin) && (
+              <div className="inline-flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs shadow-xs">
+                <button
+                  onClick={() => setGroupsSubView('turnout')}
+                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
+                    groupsSubView === 'turnout'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  Group Attendance &amp; Duty Punctuality
+                </button>
+                <button
+                  onClick={() => setGroupsSubView('manage')}
+                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
+                    groupsSubView === 'manage'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  Manage Groups &amp; Member Assignments
+                </button>
+              </div>
+            )}
+
+            {groupsSubView === 'manage' && (isChurchAdmin || isSuperAdmin) ? (
+              <GroupManagementModule />
+            ) : (
+              <GroupAttendanceView onOpenMemberProfile={(m) => setSelectedMember(m)} />
+            )}
+          </div>
+        )}
+
+        {effectiveSection === 'reports' && (
+          <div className="space-y-5">
+            {(isChurchAdmin || isSuperAdmin) && (
+              <div className="inline-flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs shadow-xs">
+                <button
+                  onClick={() => setReportsSubView('analytics')}
+                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
+                    reportsSubView === 'analytics'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  Multi-Period Analytics &amp; Ledger
+                </button>
+                <button
+                  onClick={() => setReportsSubView('insights')}
+                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
+                    reportsSubView === 'insights'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  Arrival Waves &amp; Pastoral Insights
+                </button>
+              </div>
+            )}
+
+            {reportsSubView === 'insights' && (isChurchAdmin || isSuperAdmin) ? (
+              <LeadershipInsights onOpenReportModal={() => setIsPrintModalOpen(true)} />
+            ) : (
+              <ReportingAnalyticsModule onOpenMemberProfile={(m) => setSelectedMember(m)} />
+            )}
+          </div>
+        )}
+
+        {effectiveSection === 'settings' && (isChurchAdmin || isSuperAdmin) && (
+          <ChurchSettingsModule />
         )}
       </main>
 
-      {/* Clean Footer (Quiet copyright and reset option, no telemetry) */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400">
+      {/* Clean Footer */}
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-5 text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-700 dark:text-slate-300">Koinonia Time</span>
             <span aria-hidden="true">·</span>
-            <span>Church Member Arrival &amp; Service Group Attendance Intelligence</span>
+            <span>{targetChurch.name}</span>
           </div>
 
           <div className="flex items-center gap-4">
             <button
-              onClick={() => setIsRoleSwitcherOpen(true)}
-              className="flex items-center gap-1.5 text-amber-800 dark:text-amber-400 font-medium hover:underline"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Current Role: {currentUser.role} ({currentUser.name})</span>
-            </button>
-            <span aria-hidden="true">·</span>
-            <button
               onClick={() => {
-                if (window.confirm('Reset all sample data back to standard demo defaults?')) {
+                if (window.confirm('Reset all preview workspace data back to defaults?')) {
                   resetToDefaultData();
                 }
               }}
-              className="flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
+              className="flex items-center gap-1.5 hover:text-blue-600 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Demo Seed Data</span>
+              <span>Reset Preview Data</span>
             </button>
             <span aria-hidden="true">·</span>
-            <span>{currentSession.date}</span>
+            <span className="font-mono tabular-nums">{currentSession.date}</span>
           </div>
         </div>
       </footer>
 
       {/* Global Modals */}
-      <AddMemberModal
-        isOpen={isAddMemberOpen}
-        onClose={() => setIsAddMemberOpen(false)}
-      />
+      <AddMemberModal isOpen={isAddMemberOpen} onClose={() => setIsAddMemberOpen(false)} />
+      <MemberProfileModal member={selectedMember} onClose={() => setSelectedMember(null)} />
+      <PrintReportModal isOpen={isPrintModalOpen} onClose={() => setIsPrintModalOpen(false)} />
+    </div>
+  );
+}
 
-      <MemberProfileModal
-        member={selectedMember}
-        onClose={() => setSelectedMember(null)}
-      />
+function AppRouter() {
+  const {
+    currentPath,
+    navigate,
+    isAuthenticated,
+    authUser,
+    isSuperAdmin,
+    userChurches,
+  } = useChurch();
 
-      <PrintReportModal
-        isOpen={isPrintModalOpen}
-        onClose={() => setIsPrintModalOpen(false)}
-      />
+  const normalizedPath = currentPath === '/' ? '/' : currentPath.replace(/\/+$/, '');
 
-      <RoleSwitcherModal
-        isOpen={isRoleSwitcherOpen}
-        onClose={() => setIsRoleSwitcherOpen(false)}
-      />
+  // Public & Auth Routes
+  if (normalizedPath === '/') {
+    return <PublicHomePage />;
+  }
+  if (normalizedPath === '/sign-in') {
+    return <SignInPage />;
+  }
+  if (normalizedPath === '/register') {
+    return <RegisterChurchPage />;
+  }
+  if (normalizedPath === '/verify-email') {
+    return <VerifyEmailAndOnboardingPage />;
+  }
+  if (normalizedPath === '/forgot-password') {
+    return <ForgotPasswordPage />;
+  }
+  if (normalizedPath === '/reset-password') {
+    return <ResetPasswordPage />;
+  }
+  if (normalizedPath === '/sign-out') {
+    return <SignOutPage />;
+  }
+
+  // Protected Route Guard
+  if (!isAuthenticated || !authUser) {
+    return <SignInPage />;
+  }
+
+  if (!authUser.isEmailVerified) {
+    return <VerifyEmailAndOnboardingPage />;
+  }
+
+  if (normalizedPath === '/select-church') {
+    if (isSuperAdmin) {
+      return <SuperAdminConsole />;
+    }
+    return <ChurchSelectorPage />;
+  }
+
+  if (normalizedPath === '/platform') {
+    if (!isSuperAdmin) {
+      if (userChurches.length > 1) return <ChurchSelectorPage />;
+      if (userChurches[0]) {
+        return <ChurchWorkspaceShell churchSlug={userChurches[0].slug} section="attendance" />;
+      }
+      return <PublicHomePage />;
+    }
+    return <SuperAdminConsole />;
+  }
+
+  // Church-Scoped Workspace Routes: /app/:churchSlug[/section]
+  if (normalizedPath.startsWith('/app/')) {
+    const segments = normalizedPath.replace(/^\/app\//, '').split('/');
+    const churchSlug = segments[0];
+    const rawSection = segments[1] || 'overview';
+
+    const validSections: WorkspaceSection[] = [
+      'overview',
+      'attendance',
+      'members',
+      'groups',
+      'reports',
+      'settings',
+      'kiosk',
+    ];
+    const section: WorkspaceSection = validSections.includes(rawSection as WorkspaceSection)
+      ? (rawSection as WorkspaceSection)
+      : 'overview';
+
+    return <ChurchWorkspaceShell churchSlug={churchSlug} section={section} />;
+  }
+
+  // Fallback for unknown routes
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
+        <h2 className="text-xl font-bold text-slate-900">Page not found</h2>
+        <p className="text-sm text-slate-600">
+          The route <span className="font-mono text-blue-600">{normalizedPath}</span> does not exist.
+        </p>
+        <button
+          onClick={() => navigate('/')}
+          className="px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+        >
+          Return to Homepage
+        </button>
+      </div>
     </div>
   );
 }
@@ -162,7 +358,7 @@ function ChurchAppContent() {
 export default function App() {
   return (
     <ChurchProvider>
-      <ChurchAppContent />
+      <AppRouter />
     </ChurchProvider>
   );
 }

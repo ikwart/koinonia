@@ -1,21 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { useChurch } from '../context/ChurchContext';
+import { formatTime12h } from '../data/seedData';
 import {
-  BarChart3,
-  TrendingUp,
-  Clock,
   Sparkles,
-  Users,
-  AlertCircle,
-  CheckCircle2,
-  Calendar,
   Download,
   Printer,
-  ChevronRight,
-  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
   RefreshCw,
 } from 'lucide-react';
-import { HistoricalSundaySummary, AIInsightReport } from '../types/church';
 
 interface LeadershipInsightsProps {
   onOpenReportModal: () => void;
@@ -36,9 +29,6 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
     exportAttendanceCSV,
   } = useChurch();
 
-  const [selectedHistoricalDate, setSelectedHistoricalDate] = useState<string | null>(null);
-
-  // Overall attendance calculations
   const totalRostered = members.filter(m => m.isActive).length;
   const totalPresent = todayRecords.length;
   const attendanceRate = totalRostered > 0 ? Math.round((totalPresent / totalRostered) * 100) : 0;
@@ -51,17 +41,27 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
   const onTimeOrEarlyCount = earlyRecords.length + onTimeRecords.length;
   const punctualityRate = totalPresent > 0 ? Math.round((onTimeOrEarlyCount / totalPresent) * 100) : 0;
 
-  // Arrival Wave Intervals (15-min buckets based on checkInTimestamp)
   const arrivalWaves = useMemo(() => {
-    // 7 intervals: <07:15, 07:15-07:30, 07:30-07:45, 07:45-08:00, 08:00-08:15, 08:15-08:30, >08:30
+    const [startH, startM] = currentSession.startTime.split(':').map(Number);
+    const serviceStartMins = (Number.isNaN(startH) ? 8 : startH) * 60 + (Number.isNaN(startM) ? 0 : startM);
+
+    const minsToLabel = (totalMins: number) => {
+      const normalized = ((totalMins % 1440) + 1440) % 1440;
+      const h = Math.floor(normalized / 60);
+      const m = normalized % 60;
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const displayHour = h % 12 === 0 ? 12 : h % 12;
+      return `${String(displayHour).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+    };
+
     const buckets = [
-      { id: 'b1', label: 'Before 07:15 AM', sublabel: 'Early Setup Crew', count: 0, volunteers: 0, congregation: 0 },
-      { id: 'b2', label: '07:15 - 07:30 AM', sublabel: 'Choir & Protocols', count: 0, volunteers: 0, congregation: 0 },
-      { id: 'b3', label: '07:30 - 07:45 AM', sublabel: 'Elders & Early Arrivers', count: 0, volunteers: 0, congregation: 0 },
-      { id: 'b4', label: '07:45 - 08:00 AM', sublabel: 'Main Congregational Wave', count: 0, volunteers: 0, congregation: 0 },
-      { id: 'b5', label: '08:00 - 08:15 AM', sublabel: 'Opening Praise / Welcome', count: 0, volunteers: 0, congregation: 0 },
-      { id: 'b6', label: '08:15 - 08:30 AM', sublabel: 'Sermon Transition', count: 0, volunteers: 0, congregation: 0 },
-      { id: 'b7', label: 'After 08:30 AM', sublabel: 'Late Arrivals', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b1', label: `Before ${minsToLabel(serviceStartMins - 45)}`, sublabel: 'Early Setup Crew', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b2', label: `${minsToLabel(serviceStartMins - 45)} - ${minsToLabel(serviceStartMins - 30)}`, sublabel: 'Choir & Protocols', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b3', label: `${minsToLabel(serviceStartMins - 30)} - ${minsToLabel(serviceStartMins - 15)}`, sublabel: 'Elders & Early Arrivers', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b4', label: `${minsToLabel(serviceStartMins - 15)} - ${minsToLabel(serviceStartMins)}`, sublabel: 'Main Congregational Wave', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b5', label: `${minsToLabel(serviceStartMins)} - ${minsToLabel(serviceStartMins + 15)}`, sublabel: 'Opening Praise / Welcome', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b6', label: `${minsToLabel(serviceStartMins + 15)} - ${minsToLabel(serviceStartMins + 30)}`, sublabel: 'Sermon Transition', count: 0, volunteers: 0, congregation: 0 },
+      { id: 'b7', label: `After ${minsToLabel(serviceStartMins + 30)}`, sublabel: 'Late Arrivals', count: 0, volunteers: 0, congregation: 0 },
     ];
 
     todayRecords.forEach(r => {
@@ -74,15 +74,15 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
       if (!isPM && hour === 12) hour = 0;
 
       const totalMins = hour * 60 + min;
-      const isVolunteer = r.groupId !== 'general';
+      const isVolunteer = r.groupId !== 'general' && !r.groupId.endsWith('-general');
 
       let bucketIdx = 0;
-      if (totalMins < 7 * 60 + 15) bucketIdx = 0;
-      else if (totalMins < 7 * 60 + 30) bucketIdx = 1;
-      else if (totalMins < 7 * 60 + 45) bucketIdx = 2;
-      else if (totalMins < 8 * 60) bucketIdx = 3;
-      else if (totalMins < 8 * 60 + 15) bucketIdx = 4;
-      else if (totalMins < 8 * 60 + 30) bucketIdx = 5;
+      if (totalMins < serviceStartMins - 45) bucketIdx = 0;
+      else if (totalMins < serviceStartMins - 30) bucketIdx = 1;
+      else if (totalMins < serviceStartMins - 15) bucketIdx = 2;
+      else if (totalMins < serviceStartMins) bucketIdx = 3;
+      else if (totalMins < serviceStartMins + 15) bucketIdx = 4;
+      else if (totalMins < serviceStartMins + 30) bucketIdx = 5;
       else bucketIdx = 6;
 
       buckets[bucketIdx].count += 1;
@@ -98,40 +98,45 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
       ...b,
       heightPct: Math.round((b.count / maxCount) * 100),
     }));
-  }, [todayRecords]);
+  }, [todayRecords, currentSession.startTime]);
 
-  // Group Rankings for Leadership
   const groupRankings = useMemo(() => {
-    return serviceGroups.map(group => {
-      const gMembers = members.filter(m => m.groupId === group.id && m.isActive);
-      const gRecords = todayRecords.filter(r => r.groupId === group.id);
-      const onTime = gRecords.filter(r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time');
-      const attendancePct = gMembers.length > 0 ? Math.round((gRecords.length / gMembers.length) * 100) : 0;
-      const punctualityPct = gRecords.length > 0 ? Math.round((onTime.length / gRecords.length) * 100) : 0;
+    return serviceGroups
+      .map(group => {
+        const gMembers = members.filter(m => m.groupId === group.id && m.isActive);
+        const gRecords = todayRecords.filter(r => r.groupId === group.id);
+        const onTime = gRecords.filter(
+          r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
+        );
+        const attendancePct =
+          gMembers.length > 0 ? Math.round((gRecords.length / gMembers.length) * 100) : 0;
+        const punctualityPct =
+          gRecords.length > 0 ? Math.round((onTime.length / gRecords.length) * 100) : 0;
 
-      return {
-        group,
-        total: gMembers.length,
-        present: gRecords.length,
-        attendancePct,
-        punctualityPct,
-      };
-    }).sort((a, b) => b.punctualityPct - a.punctualityPct);
+        return {
+          group,
+          total: gMembers.length,
+          present: gRecords.length,
+          attendancePct,
+          punctualityPct,
+        };
+      })
+      .sort((a, b) => b.punctualityPct - a.punctualityPct);
   }, [serviceGroups, members, todayRecords]);
 
   return (
     <div className="space-y-6">
-      {/* Leadership Insights Header */}
+      {/* Header */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Executive Pastoral Review</span>
               <span aria-hidden="true">·</span>
-              <span>Sunday Trends & Punctuality Intelligence</span>
+              <span>Sunday Trends &amp; Punctuality Intelligence</span>
             </div>
             <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Sanctuary Attendance & Arrival Insights
+              Sanctuary Attendance &amp; Arrival Insights
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
               Comprehensive analytics for the Senior Pastor, Executive Board, and Department Heads.
@@ -149,7 +154,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
 
             <button
               onClick={onOpenReportModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg transition-colors whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shadow-xs"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print Sunday Brief</span>
@@ -160,25 +165,24 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
 
       {/* KPI Overview Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {/* KPI 1: Total Attendance */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Sanctuary Turnout
           </div>
           <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-            {totalPresent} <span className="text-sm text-slate-400 font-sans font-normal">/ {totalRostered}</span>
+            {totalPresent}{' '}
+            <span className="text-sm text-slate-400 font-sans font-normal">/ {totalRostered}</span>
           </div>
           <div className="text-xs text-emerald-700 dark:text-emerald-400 font-medium mt-1">
             {attendanceRate}% roster attendance
           </div>
         </div>
 
-        {/* KPI 2: Overall Punctuality */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Duty Punctuality Rate
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-blue-700 dark:text-blue-400 mt-1 tabular-nums">
             {punctualityRate}%
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -186,7 +190,6 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
           </div>
         </div>
 
-        {/* KPI 3: Early Volunteer Readiness */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Early Sanctuary Arrivals
@@ -199,7 +202,6 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
           </div>
         </div>
 
-        {/* KPI 4: Late Arrivals */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Late Arrivals
@@ -213,12 +215,12 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
         </div>
       </div>
 
-      {/* Arrival Wave Distribution Chart (Histogram Timeline) */}
+      {/* Arrival Wave Distribution Chart */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Sanctuary Arrival Timeline & Inflow Distribution
+              Sanctuary Arrival Timeline &amp; Inflow Distribution
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Tracks the time waves when church members and ministry volunteers enter the church.
@@ -231,46 +233,37 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
               <span>Ministry Volunteers</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-xs bg-slate-300 dark:bg-slate-700" />
+              <span className="w-3 h-3 rounded-xs bg-blue-500" />
               <span>General Congregation</span>
             </div>
           </div>
         </div>
 
-        {/* Histogram Visualization */}
         <div className="pt-4 pb-2 border-b border-slate-100 dark:border-slate-800">
           <div className="grid grid-cols-7 gap-2 sm:gap-4 items-end h-48">
             {arrivalWaves.map((wave) => (
               <div key={wave.id} className="flex flex-col items-center h-full justify-end group">
-                {/* Floating tooltip count on hover */}
                 <div className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 mb-1 tabular-nums">
                   {wave.count > 0 ? wave.count : ''}
                 </div>
 
-                {/* Stacked bar */}
                 <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-t-md overflow-hidden flex flex-col justify-end h-36">
                   {wave.count > 0 && (
                     <div
                       className="w-full transition-all duration-500 flex flex-col justify-end"
                       style={{ height: `${wave.heightPct}%` }}
                     >
-                      {/* Volunteer portion */}
                       {wave.volunteers > 0 && (
                         <div
                           className="w-full bg-indigo-600 hover:bg-indigo-500 transition-colors"
-                          style={{
-                            height: `${(wave.volunteers / wave.count) * 100}%`,
-                          }}
+                          style={{ height: `${(wave.volunteers / wave.count) * 100}%` }}
                           title={`${wave.volunteers} volunteers`}
                         />
                       )}
-                      {/* Congregation portion */}
                       {wave.congregation > 0 && (
                         <div
-                          className="w-full bg-amber-700 dark:bg-amber-600 hover:opacity-90 transition-opacity"
-                          style={{
-                            height: `${(wave.congregation / wave.count) * 100}%`,
-                          }}
+                          className="w-full bg-blue-500 hover:opacity-90 transition-opacity"
+                          style={{ height: `${(wave.congregation / wave.count) * 100}%` }}
                           title={`${wave.congregation} congregation members`}
                         />
                       )}
@@ -278,7 +271,6 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
                   )}
                 </div>
 
-                {/* Bar label */}
                 <div className="text-center mt-2 w-full">
                   <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate">
                     {wave.label}
@@ -293,26 +285,23 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
         </div>
 
         <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between pt-1">
-          <span>Service Opening at {currentSession.startTime} AM</span>
+          <span>Service Opening at {formatTime12h(currentSession.startTime)}</span>
           <span className="font-medium text-slate-700 dark:text-slate-300">
-            Peak wave: 07:15 - 08:00 AM
+            Evaluated relative to church service start
           </span>
         </div>
       </div>
 
-      {/* Two-Column Grid: Group Readiness Standings (Left) + Punctuality Breakdown (Right) */}
+      {/* Two-Column Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left 7 cols: Service Group Standings */}
         <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Service Groups Punctuality Ranking
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Evaluated against each group's required call-time buffer
-              </p>
-            </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Service Groups Punctuality Ranking
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Evaluated against each group's required call-time buffer
+            </p>
           </div>
 
           <div className="space-y-3">
@@ -340,9 +329,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
                     <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                       {gr.present}/{gr.total}
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      {gr.attendancePct}% present
-                    </div>
+                    <div className="text-[11px] text-slate-400">{gr.attendancePct}% present</div>
                   </div>
 
                   <div className="w-20 text-right">
@@ -351,7 +338,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
                         gr.punctualityPct >= 80
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : gr.punctualityPct >= 60
-                          ? 'text-sky-700 dark:text-sky-400'
+                          ? 'text-blue-700 dark:text-blue-400'
                           : 'text-amber-700 dark:text-amber-400'
                       }`}
                     >
@@ -365,9 +352,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
           </div>
         </div>
 
-        {/* Right 5 cols: Punctuality Breakdown & Multi-Week Historical Overview */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Punctuality Quadrant */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Punctuality Breakdown
@@ -384,12 +369,12 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-sky-50/60 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/40">
-                <div className="text-sky-800 dark:text-sky-300 font-medium">On-Time Arrivals</div>
-                <div className="text-xl font-bold font-mono text-sky-900 dark:text-sky-100 mt-1 tabular-nums">
+              <div className="p-3 rounded-lg bg-blue-50/70 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40">
+                <div className="text-blue-800 dark:text-blue-300 font-medium">On-Time Arrivals</div>
+                <div className="text-xl font-bold font-mono text-blue-900 dark:text-blue-100 mt-1 tabular-nums">
                   {onTimeRecords.length}
                 </div>
-                <div className="text-[11px] text-sky-700/80 dark:text-sky-400 mt-0.5">
+                <div className="text-[11px] text-blue-700/80 dark:text-blue-400 mt-0.5">
                   Within ±10m of call time
                 </div>
               </div>
@@ -416,7 +401,6 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
             </div>
           </div>
 
-          {/* Multi-Week Trend List */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -429,9 +413,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
               {historicalSundays.map((h) => (
                 <div key={h.date} className="py-2.5 flex items-center justify-between">
                   <div>
-                    <div className="font-semibold text-slate-900 dark:text-slate-100">
-                      {h.date}
-                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">{h.date}</div>
                     <div className="text-slate-500 dark:text-slate-400 text-[11px]">
                       {h.serviceName}
                     </div>
@@ -439,7 +421,8 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
 
                   <div className="text-right">
                     <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {h.totalPresent}/{h.totalExpected} present ({Math.round((h.totalPresent / h.totalExpected) * 100)}%)
+                      {h.totalPresent}/{h.totalExpected} present (
+                      {Math.round((h.totalPresent / h.totalExpected) * 100)}%)
                     </div>
                     <div className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
                       {h.punctualityRate}% punctuality
@@ -452,22 +435,17 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
         </div>
       </div>
 
-      {/* AI Pastoral Intelligence Brief Card */}
-      <div className="bg-gradient-to-br from-amber-50/50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/80 border border-amber-200/80 dark:border-slate-700 rounded-xl p-6 shadow-sm space-y-4">
+      {/* Pastoral Leadership Brief */}
+      <div className="bg-gradient-to-br from-blue-50/70 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/80 border border-blue-200/80 dark:border-slate-700 rounded-xl p-6 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-amber-700 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Sparkles className="w-5 h-5 text-amber-200" />
+            <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Sparkles className="w-5 h-5 text-blue-100" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  AI Pastoral Leadership Brief
-                </h2>
-                <span className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                  Gemini Intelligence
-                </span>
-              </div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                Pastoral Leadership Brief
+              </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Automated synthesis of group punctuality dynamics, arrival bottlenecks, and pastoral recommendations.
               </p>
@@ -477,7 +455,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
           <button
             onClick={generateAIReport}
             disabled={isGeneratingReport}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 disabled:opacity-50 rounded-lg transition-all shadow-xs whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-all shadow-xs whitespace-nowrap shrink-0"
           >
             {isGeneratingReport ? (
               <>
@@ -486,30 +464,27 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
               </>
             ) : (
               <>
-                <Sparkles className="w-4 h-4 text-amber-300" />
+                <Sparkles className="w-4 h-4 text-blue-100" />
                 <span>{aiReport ? 'Regenerate Brief' : 'Generate Pastoral Brief'}</span>
               </>
             )}
           </button>
         </div>
 
-        {/* Report Content */}
         {aiReport ? (
-          <div className="mt-4 pt-4 border-t border-amber-100 dark:border-slate-800 space-y-4 text-xs">
-            {/* Executive Summary */}
-            <div className="bg-white/80 dark:bg-slate-800/80 p-4 rounded-lg border border-slate-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 leading-relaxed">
+          <div className="mt-4 pt-4 border-t border-blue-100 dark:border-slate-800 space-y-4 text-xs">
+            <div className="bg-white/90 dark:bg-slate-800/80 p-4 rounded-lg border border-slate-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 leading-relaxed">
               <strong className="text-slate-900 dark:text-white block mb-1 text-sm">
                 Executive Synthesis
               </strong>
               {aiReport.summary}
             </div>
 
-            {/* Highlights Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white/80 dark:bg-slate-800/80 p-4 rounded-lg border border-slate-200/80 dark:border-slate-700 space-y-2">
+              <div className="bg-white/90 dark:bg-slate-800/80 p-4 rounded-lg border border-slate-200/80 dark:border-slate-700 space-y-2">
                 <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-sm">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Key Strengths & Commendations</span>
+                  <span>Key Strengths &amp; Commendations</span>
                 </div>
                 <ul className="space-y-1.5 list-disc pl-4 text-slate-600 dark:text-slate-300">
                   {aiReport.highlights.map((h, i) => (
@@ -518,9 +493,9 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
                 </ul>
               </div>
 
-              <div className="bg-white/80 dark:bg-slate-800/80 p-4 rounded-lg border border-slate-200/80 dark:border-slate-700 space-y-2">
+              <div className="bg-white/90 dark:bg-slate-800/80 p-4 rounded-lg border border-slate-200/80 dark:border-slate-700 space-y-2">
                 <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-sm">
-                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                  <AlertCircle className="w-4 h-4 text-blue-600" />
                   <span>Identified Arrival Bottlenecks</span>
                 </div>
                 <ul className="space-y-1.5 list-disc pl-4 text-slate-600 dark:text-slate-300">
@@ -531,9 +506,8 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
               </div>
             </div>
 
-            {/* Pastoral Action Recommendations */}
-            <div className="bg-amber-100/40 dark:bg-slate-800/90 p-4 rounded-lg border border-amber-200/60 dark:border-slate-700 space-y-2">
-              <div className="font-bold text-amber-950 dark:text-amber-200 text-sm">
+            <div className="bg-blue-50/70 dark:bg-slate-800/90 p-4 rounded-lg border border-blue-200/60 dark:border-slate-700 space-y-2">
+              <div className="font-bold text-blue-950 dark:text-blue-200 text-sm">
                 Pastoral Action Steps for Department Leaders
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -542,7 +516,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
                     key={i}
                     className="p-3 bg-white dark:bg-slate-900 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                   >
-                    <span className="font-bold text-amber-800 dark:text-amber-400 block mb-1">
+                    <span className="font-bold text-blue-700 dark:text-blue-400 block mb-1">
                       Action #{i + 1}
                     </span>
                     {rec}
@@ -556,7 +530,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
             </div>
           </div>
         ) : (
-          <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-white/60 dark:bg-slate-800/40 rounded-lg border border-dashed border-slate-200 dark:border-slate-700">
+          <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-800/40 rounded-lg border border-dashed border-blue-200 dark:border-slate-700">
             Click "Generate Pastoral Brief" to run an automated attendance evaluation for today's service.
           </div>
         )}

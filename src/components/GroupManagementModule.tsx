@@ -1,21 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useChurch } from '../context/ChurchContext';
 import {
-  Users,
   FolderPlus,
   Edit2,
   Trash2,
   UserCheck,
-  UserPlus,
-  ArrowRightLeft,
-  Clock,
-  ShieldCheck,
   Search,
-  Check,
-  AlertCircle,
-  Plus,
 } from 'lucide-react';
-import { ServiceGroup, ChurchMember } from '../types/church';
+import { ServiceGroup } from '../types/church';
 
 export const GroupManagementModule: React.FC = () => {
   const {
@@ -26,20 +18,27 @@ export const GroupManagementModule: React.FC = () => {
     deleteGroup,
     assignMemberToGroup,
     bulkAssignMembers,
-    isAdministrator,
+    isChurchAdmin,
+    isSuperAdmin,
   } = useChurch();
 
-  // Modals state
+  const canAdminGroups = isChurchAdmin || isSuperAdmin;
+
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<ServiceGroup | null>(null);
   const [deletingGroup, setDeletingGroup] = useState<ServiceGroup | null>(null);
   const [reassignTargetGroupId, setReassignTargetGroupId] = useState<string>('');
 
-  // Transfer / Assignment tool state
   const [activeManageGroup, setActiveManageGroup] = useState<ServiceGroup | null>(serviceGroups[0] || null);
   const [transferSearch, setTransferSearch] = useState('');
   const [selectedMemberIdsToTransfer, setSelectedMemberIdsToTransfer] = useState<string[]>([]);
   const [transferActionFeedback, setTransferActionFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (serviceGroups.length > 0 && (!activeManageGroup || !serviceGroups.some(g => g.id === activeManageGroup.id))) {
+      setActiveManageGroup(serviceGroups[0]);
+    }
+  }, [serviceGroups, activeManageGroup]);
 
   // New Group Form State
   const [newGroupName, setNewGroupName] = useState('');
@@ -50,7 +49,6 @@ export const GroupManagementModule: React.FC = () => {
   const [newCallBuffer, setNewCallBuffer] = useState<number>(30);
   const [newMeetingFrequency, setNewMeetingFrequency] = useState('Weekly Sunday morning service');
 
-  // Handle Create Group
   const handleCreateGroupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newGroupName.trim() || !newLeadName.trim()) return;
@@ -62,8 +60,8 @@ export const GroupManagementModule: React.FC = () => {
       leadName: newLeadName.trim(),
       leadPhone: newLeadPhone.trim() || '(555) 000-0000',
       callTimeMinutesBefore: Number(newCallBuffer),
-      colorTheme: 'amber',
-      accentHex: '#D97706',
+      colorTheme: 'blue',
+      accentHex: '#2563EB',
       meetingFrequency: newMeetingFrequency.trim(),
     });
 
@@ -77,7 +75,6 @@ export const GroupManagementModule: React.FC = () => {
     setTimeout(() => setTransferActionFeedback(null), 4000);
   };
 
-  // Handle Edit Group
   const handleEditGroupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingGroup) return;
@@ -88,7 +85,6 @@ export const GroupManagementModule: React.FC = () => {
     setTimeout(() => setTransferActionFeedback(null), 4000);
   };
 
-  // Handle Delete Group
   const handleDeleteGroupSubmit = () => {
     if (!deletingGroup) return;
 
@@ -101,11 +97,10 @@ export const GroupManagementModule: React.FC = () => {
       }
       setTransferActionFeedback(res.message);
     } else {
-      alert(res.message);
+      setTransferActionFeedback(res.message);
     }
   };
 
-  // Handle Bulk Transfer to active group
   const handleExecuteTransfer = () => {
     if (!activeManageGroup || selectedMemberIdsToTransfer.length === 0) return;
 
@@ -151,10 +146,10 @@ export const GroupManagementModule: React.FC = () => {
             </p>
           </div>
 
-          {isAdministrator && (
+          {canAdminGroups && (
             <button
               onClick={() => setIsCreateModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg transition-colors whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shadow-xs"
             >
               <FolderPlus className="w-4 h-4" />
               <span>Create Service Group</span>
@@ -172,9 +167,8 @@ export const GroupManagementModule: React.FC = () => {
         )}
       </div>
 
-      {/* Main Two-Panel Layout: Groups Directory (Left) + Member Assignment Tool (Right) */}
+      {/* Main Two-Panel Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column (5 cols): All Groups List & Actions */}
         <div className="lg:col-span-5 space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -194,8 +188,8 @@ export const GroupManagementModule: React.FC = () => {
                   onClick={() => setActiveManageGroup(group)}
                   className={`cursor-pointer p-4 rounded-xl border transition-all text-left flex flex-col justify-between ${
                     isSelected
-                      ? 'border-amber-500 dark:border-amber-500 bg-amber-50/20 dark:bg-amber-950/20 shadow-xs'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
+                      ? 'border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-200'
                   }`}
                 >
                   <div>
@@ -220,18 +214,18 @@ export const GroupManagementModule: React.FC = () => {
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
-                    <span className="font-mono text-amber-800 dark:text-amber-400 font-medium">
+                    <span className="font-mono text-blue-700 dark:text-blue-400 font-medium">
                       Call Buffer: {group.callTimeMinutesBefore}m before service
                     </span>
 
-                    {isAdministrator && (
+                    {canAdminGroups && (
                       <div className="flex items-center gap-2">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             setEditingGroup(group);
                           }}
-                          className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded"
+                          className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-slate-200 rounded"
                           title="Edit group details"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
@@ -260,7 +254,7 @@ export const GroupManagementModule: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column (7 cols): Member Assignment & Roster Tool */}
+        {/* Right Column: Member Assignment & Roster Tool */}
         <div className="lg:col-span-7 space-y-4">
           {activeManageGroup ? (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5">
@@ -280,7 +274,6 @@ export const GroupManagementModule: React.FC = () => {
                 </div>
               </div>
 
-              {/* Current Roster of the Selected Group */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Current Assigned Roster ({membersInActiveGroup.length})
@@ -306,9 +299,8 @@ export const GroupManagementModule: React.FC = () => {
                           </span>
                         </div>
 
-                        {isAdministrator && (
+                        {canAdminGroups && (
                           <div className="flex items-center gap-2 shrink-0">
-                            {/* Reassign dropdown */}
                             <select
                               value={member.groupId}
                               onChange={(e) => assignMemberToGroup(member.id, e.target.value)}
@@ -328,8 +320,7 @@ export const GroupManagementModule: React.FC = () => {
                 )}
               </div>
 
-              {/* Assignment Tool: Assign Other Church Members to This Group */}
-              {isAdministrator && (
+              {canAdminGroups && (
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -344,7 +335,7 @@ export const GroupManagementModule: React.FC = () => {
                     {selectedMemberIdsToTransfer.length > 0 && (
                       <button
                         onClick={handleExecuteTransfer}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg shadow-xs flex items-center gap-1.5"
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs flex items-center gap-1.5"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         <span>Transfer Selected ({selectedMemberIdsToTransfer.length})</span>
@@ -352,7 +343,6 @@ export const GroupManagementModule: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Search for candidate members */}
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
@@ -360,11 +350,10 @@ export const GroupManagementModule: React.FC = () => {
                       placeholder="Search candidate members to assign..."
                       value={transferSearch}
                       onChange={(e) => setTransferSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
                     />
                   </div>
 
-                  {/* Candidate List with Multi-Select Checkboxes */}
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 border rounded-lg max-h-56 overflow-y-auto text-xs">
                     {membersNotInActiveGroup.slice(0, 15).map((member) => {
                       const isSelected = selectedMemberIdsToTransfer.includes(member.id);
@@ -382,7 +371,7 @@ export const GroupManagementModule: React.FC = () => {
                           }}
                           className={`p-2.5 flex items-center justify-between cursor-pointer transition-colors ${
                             isSelected
-                              ? 'bg-amber-50/40 dark:bg-amber-950/20'
+                              ? 'bg-blue-50/50 dark:bg-blue-950/20'
                               : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                           }`}
                         >
@@ -390,8 +379,8 @@ export const GroupManagementModule: React.FC = () => {
                             <input
                               type="checkbox"
                               checked={isSelected}
-                              onChange={() => {}} // handled by parent onClick
-                              className="rounded text-amber-600 focus:ring-amber-500"
+                              onChange={() => {}}
+                              className="rounded text-blue-600 focus:ring-blue-600"
                             />
                             <div>
                               <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -411,7 +400,7 @@ export const GroupManagementModule: React.FC = () => {
                               setTransferActionFeedback(`${member.fullName} transferred to ${activeManageGroup.name}.`);
                               setTimeout(() => setTransferActionFeedback(null), 4000);
                             }}
-                            className="text-xs font-semibold text-amber-800 dark:text-amber-400 hover:underline shrink-0"
+                            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
                           >
                             Assign Now →
                           </button>
@@ -449,10 +438,10 @@ export const GroupManagementModule: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Altar Counseling &amp; Intercession Team"
+                  placeholder="e.g. Altar Counseling & Intercession Team"
                   value={newGroupName}
                   onChange={(e) => setNewGroupName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
                 />
               </div>
 
@@ -545,7 +534,7 @@ export const GroupManagementModule: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-slate-900 dark:bg-amber-600 rounded-lg shadow-xs"
+                  className="px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs"
                 >
                   Create Service Group
                 </button>
@@ -634,7 +623,7 @@ export const GroupManagementModule: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-slate-900 dark:bg-amber-600 rounded-lg shadow-xs"
+                  className="px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs"
                 >
                   Save Changes
                 </button>
@@ -644,7 +633,7 @@ export const GroupManagementModule: React.FC = () => {
         </div>
       )}
 
-      {/* Delete Group Modal with Reassignment Safeguard */}
+      {/* Delete Group Modal */}
       {deletingGroup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-md w-full shadow-2xl">
@@ -656,11 +645,11 @@ export const GroupManagementModule: React.FC = () => {
             </p>
 
             {members.filter(m => m.groupId === deletingGroup.id).length > 0 && (
-              <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg text-xs space-y-2">
-                <div className="font-semibold text-amber-900 dark:text-amber-200">
+              <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg text-xs space-y-2">
+                <div className="font-semibold text-blue-900 dark:text-blue-200">
                   Member Reassignment Required
                 </div>
-                <p className="text-amber-800 dark:text-amber-300">
+                <p className="text-blue-800 dark:text-blue-300">
                   This group currently has{' '}
                   <strong>{members.filter(m => m.groupId === deletingGroup.id).length} members</strong>.
                   Please select where to transfer these members so their attendance history remains intact:

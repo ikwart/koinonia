@@ -1,35 +1,90 @@
 export type PunctualityStatus = 'early' | 'on-time' | 'late-mild' | 'late-severe';
 
-export type UserRole = 'admin' | 'leader' | 'member';
+export type UserRole = 'super_admin' | 'church_admin' | 'attendance_officer';
 
-export interface ActiveUser {
+export type ChurchAccountStatus = 'active' | 'pending_verification' | 'suspended';
+
+export interface ChurchServiceTiming {
   id: string;
+  label: string;
+  dayOfWeek: string;
+  startTime: string; // 24h "HH:MM"
+  doorsOpenTime: string; // 24h "HH:MM"
+  location?: string;
+  isPrimary?: boolean;
+}
+
+export interface ChurchWorkspace {
+  id: string;
+  slug: string;
   name: string;
-  role: UserRole;
-  memberId?: string;
-  assignedGroupId?: string; // Required for 'leader'
   email: string;
+  phone?: string;
+  location?: string;
+  status: ChurchAccountStatus;
+  defaultServiceStartTime: string; // Primary timing start e.g. "08:00"
+  defaultDoorsOpenTime: string; // Primary timing doors open e.g. "07:00"
+  serviceTimings: ChurchServiceTiming[];
+  createdAt: string;
+  adminName: string;
+  adminEmail: string;
+  memberCountEstimate?: number;
+}
+
+export interface AuthUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  isEmailVerified: boolean;
+  churchIds: string[]; // Churches this user belongs to (empty or all for super_admin)
   title: string;
+  phone?: string;
+}
+
+export interface AuthAccountRecord extends AuthUser {
+  passwordHash: string; // Frontend demo validation only; backend auth configured separately
+}
+
+export interface AttendanceOfficer {
+  id: string;
+  churchId: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  status: 'active' | 'invited' | 'inactive';
+  assignedStation: string;
+  addedAt: string;
+}
+
+export interface PlatformSettings {
+  platformName: string;
+  supportEmail: string;
+  allowSelfRegistration: boolean;
+  requireEmailVerification: boolean;
+  maintenanceNotice: string;
 }
 
 export interface ServiceGroup {
   id: string;
+  churchId: string;
   name: string;
   category: 'worship' | 'hospitality' | 'technical' | 'pastoral' | 'teaching' | 'youth' | 'congregation' | 'outreach';
   description: string;
   leadName: string;
   leadPhone: string;
   leadMemberId?: string;
-  callTimeMinutesBefore: number; // e.g., Ushers: 45 min before service, Choir: 40 min
-  colorTheme: string; // Tailwind color token
+  callTimeMinutesBefore: number;
+  colorTheme: string;
   accentHex: string;
-  meetingFrequency?: string; // e.g. "Weekly Sunday mornings + Thursday rehearsal"
+  meetingFrequency?: string;
   createdAt?: string;
 }
 
 export interface ServiceSession {
   id: string;
-  name: string; // e.g. "Sunday First Service (Celebration)"
+  churchId: string;
+  name: string;
   date: string; // YYYY-MM-DD
   startTime: string; // "08:00"
   doorsOpenTime: string; // "07:00"
@@ -39,12 +94,13 @@ export interface ServiceSession {
 
 export interface ChurchMember {
   id: string;
-  memberCode: string; // e.g. "KP-1021"
+  churchId: string;
+  memberCode: string;
   fullName: string;
   preferredName?: string;
   phone: string;
   email: string;
-  groupId: string; // Primary Sunday Service Group
+  groupId: string;
   roleInGroup: 'Member' | 'Leader' | 'Assistant' | 'Volunteer' | 'Pastor';
   joinedDate: string;
   avatarSeed?: string;
@@ -54,6 +110,7 @@ export interface ChurchMember {
 
 export interface AttendanceRecord {
   id: string;
+  churchId: string;
   memberId: string;
   memberName: string;
   memberCode: string;
@@ -61,11 +118,11 @@ export interface AttendanceRecord {
   groupName: string;
   sessionId: string;
   date: string;
-  checkInTimestamp: string; // ISO
-  checkInTimeFormatted: string; // "08:12 AM"
-  arrivalDifferenceMinutes: number; // relative to duty call time (negative = early, positive = late)
+  checkInTimestamp: string;
+  checkInTimeFormatted: string;
+  arrivalDifferenceMinutes: number;
   punctualityStatus: PunctualityStatus;
-  checkInMethod: 'Usher Station' | 'Self Kiosk' | 'Barcode Scan' | 'Admin Manual' | 'Member Self-Check';
+  checkInMethod: 'Usher Station' | 'Self Kiosk' | 'Barcode Scan' | 'Admin Manual' | 'Attendance Officer';
   notes?: string;
 }
 
@@ -74,7 +131,7 @@ export interface HistoricalSundaySummary {
   serviceName: string;
   totalPresent: number;
   totalExpected: number;
-  punctualityRate: number; // percentage
+  punctualityRate: number;
   onTimeOrEarlyCount: number;
   lateCount: number;
   topGroupAttendance: string;
@@ -108,10 +165,10 @@ export interface MemberAnalyticsSummary {
   groupName: string;
   servicesAttended: number;
   totalServicesInPeriod: number;
-  attendanceRate: number; // percentage
-  punctualityRate: number; // percentage of attended services that were on-time/early
+  attendanceRate: number;
+  punctualityRate: number;
   avgArrivalDeltaMinutes: number;
-  streakCount: number; // current consecutive attendance streak
+  streakCount: number;
   status: 'consistent' | 'regular' | 'irregular' | 'at-risk';
   lastAttendedDate?: string;
   recentRecords: AttendanceRecord[];
@@ -126,7 +183,7 @@ export interface GroupAnalyticsSummary {
   avgAttendanceRate: number;
   avgPunctualityRate: number;
   avgArrivalDeltaMins: number;
-  consistencyScore: number; // % of members with >= 75% attendance
+  consistencyScore: number;
   weeklyTrends: {
     date: string;
     present: number;

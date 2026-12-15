@@ -1,18 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useChurch } from '../context/ChurchContext';
 import {
   X,
-  User,
-  Clock,
-  ShieldCheck,
   Phone,
   Mail,
   Calendar,
-  CheckCircle2,
-  AlertCircle,
   FileText,
 } from 'lucide-react';
-import { ChurchMember, AttendanceRecord } from '../types/church';
+import { ChurchMember } from '../types/church';
 
 interface MemberProfileModalProps {
   member: ChurchMember | null;
@@ -27,19 +22,26 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     serviceGroups,
     todayRecords,
     attendanceRecords,
-    historicalSundays,
     checkInMember,
     updateMember,
+    isChurchAdmin,
+    isSuperAdmin,
   } = useChurch();
+
+  const [notes, setNotes] = useState(member?.notes || '');
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
+
+  useEffect(() => {
+    setNotes(member?.notes || '');
+    setIsEditingNotes(false);
+  }, [member]);
 
   if (!member) return null;
 
   const group = serviceGroups.find(g => g.id === member.groupId);
   const todayRecord = todayRecords.find(r => r.memberId === member.id);
   const memberAllRecords = attendanceRecords.filter(r => r.memberId === member.id);
-
-  const [notes, setNotes] = useState(member.notes || '');
-  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const canEditNotes = isChurchAdmin || isSuperAdmin;
 
   const handleSaveNotes = () => {
     updateMember({
@@ -49,7 +51,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     setIsEditingNotes(false);
   };
 
-  // Punctuality rate estimation across records
   const totalLogged = memberAllRecords.length;
   const onTimeLogged = memberAllRecords.filter(
     r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
@@ -62,7 +63,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
         {/* Header */}
         <div className="flex items-start justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-sm flex items-center justify-center">
+            <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-200 font-bold text-sm flex items-center justify-center">
               {member.fullName
                 .split(' ')
                 .map(n => n[0])
@@ -103,7 +104,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 Checked in at {todayRecord.checkInTimeFormatted} ({todayRecord.punctualityStatus})
               </div>
             ) : (
-              <div className="text-amber-700 dark:text-amber-400 mt-0.5">
+              <div className="text-blue-700 dark:text-blue-400 mt-0.5">
                 Not yet checked in for today's service
               </div>
             )}
@@ -112,7 +113,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           {!todayRecord && (
             <button
               onClick={() => checkInMember(member.id)}
-              className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-md shadow-xs"
+              className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-xs"
             >
               Check In Now
             </button>
@@ -130,7 +131,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
             <span className="text-slate-500 dark:text-slate-400 block">Punctuality Score</span>
-            <span className="text-base font-bold text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 block tabular-nums">
+            <span className="text-base font-bold text-blue-700 dark:text-blue-400 font-mono mt-0.5 block tabular-nums">
               {punctualityScore}%
             </span>
           </div>
@@ -145,7 +146,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
         {/* Contact Info */}
         <div className="mt-4 p-3.5 rounded-lg border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-          <div className="font-semibold text-slate-900 dark:text-slate-100">Contact & Affiliation</div>
+          <div className="font-semibold text-slate-900 dark:text-slate-100">Contact &amp; Affiliation</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600 dark:text-slate-400">
             <div className="flex items-center gap-2">
               <Phone className="w-3.5 h-3.5 text-slate-400" />
@@ -167,12 +168,12 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           <div className="flex items-center justify-between">
             <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-slate-400" />
-              <span>Pastoral Shepherding & Usher Notes</span>
+              <span>Pastoral Shepherding &amp; Usher Notes</span>
             </div>
-            {!isEditingNotes && (
+            {canEditNotes && !isEditingNotes && (
               <button
                 onClick={() => setIsEditingNotes(true)}
-                className="text-amber-800 dark:text-amber-400 hover:underline"
+                className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
               >
                 Edit Notes
               </button>
@@ -185,8 +186,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={3}
-                placeholder="Enter confidential notes for pastoral review..."
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
+                placeholder="Enter notes for pastoral review..."
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-1 focus:ring-blue-600"
               />
               <div className="flex justify-end gap-2">
                 <button
@@ -197,7 +198,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 </button>
                 <button
                   onClick={handleSaveNotes}
-                  className="px-3 py-1 bg-slate-900 dark:bg-amber-600 text-white rounded font-medium"
+                  className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium"
                 >
                   Save Note
                 </button>
@@ -253,7 +254,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
         <div className="mt-6 flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 rounded-lg"
+            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
           >
             Close
           </button>

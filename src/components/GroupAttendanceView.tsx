@@ -1,18 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useChurch } from '../context/ChurchContext';
-import {
-  Users,
-  Clock,
-  ShieldCheck,
-  AlertTriangle,
-  Sliders,
-  CheckCircle2,
-  Phone,
-  UserCheck,
-  ArrowUpDown,
-  Sparkles,
-} from 'lucide-react';
-import { ServiceGroup, ChurchMember, PunctualityStatus } from '../types/church';
+import { formatTime12h } from '../data/seedData';
+import { Sliders } from 'lucide-react';
+import { ServiceGroup, ChurchMember } from '../types/church';
 
 interface GroupAttendanceViewProps {
   onOpenMemberProfile: (member: ChurchMember) => void;
@@ -28,13 +18,22 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
     currentSession,
     updateGroupCallTime,
     checkInMember,
+    isChurchAdmin,
+    isSuperAdmin,
   } = useChurch();
 
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(serviceGroups[0]?.id || 'ushers');
+  const canManageGroups = isChurchAdmin || isSuperAdmin;
+
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(serviceGroups[0]?.id || '');
   const [editingCallTimeGroup, setEditingCallTimeGroup] = useState<ServiceGroup | null>(null);
   const [newCallMinutes, setNewCallMinutes] = useState<number>(30);
 
-  // Group metrics computation
+  useEffect(() => {
+    if (!serviceGroups.some(g => g.id === selectedGroupId) && serviceGroups[0]) {
+      setSelectedGroupId(serviceGroups[0].id);
+    }
+  }, [serviceGroups, selectedGroupId]);
+
   const groupMetrics = useMemo(() => {
     const [sH, sM] = currentSession.startTime.split(':').map(Number);
     const serviceMinutes = sH * 60 + sM;
@@ -56,12 +55,13 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
 
       const earlyCount = records.filter(r => r.punctualityStatus === 'early').length;
       const onTimeCount = records.filter(r => r.punctualityStatus === 'on-time').length;
-      const lateCount = records.filter(r => r.punctualityStatus === 'late-mild' || r.punctualityStatus === 'late-severe').length;
+      const lateCount = records.filter(
+        r => r.punctualityStatus === 'late-mild' || r.punctualityStatus === 'late-severe'
+      ).length;
 
       const onTimeTotal = earlyCount + onTimeCount;
       const punctualityPct = checkedCount > 0 ? Math.round((onTimeTotal / checkedCount) * 100) : 0;
 
-      // Average arrival time
       let avgTimeFormatted = 'N/A';
       let avgDiffMins = 0;
       if (checkedCount > 0) {
@@ -97,8 +97,9 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
   }, [groupMetrics, selectedGroupId]);
 
   const activeGroupMembers = useMemo(() => {
-    return members.filter(m => m.groupId === selectedGroupId && m.isActive);
-  }, [members, selectedGroupId]);
+    const activeId = activeGroupData?.group.id;
+    return activeId ? members.filter(m => m.groupId === activeId && m.isActive) : [];
+  }, [members, activeGroupData]);
 
   const handleSaveCallTime = (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,7 +120,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
               <span>{serviceGroups.length} Service Ministry Groups</span>
             </div>
             <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Service Groups Attendance & Duty Punctuality
+              Service Groups Attendance &amp; Duty Punctuality
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
               Review group-specific attendance quotas, duty call buffer adherence, and roster readiness.
@@ -128,7 +129,9 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
 
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
             <span className="font-semibold text-slate-900 dark:text-slate-100">Service Start:</span>
-            <span className="font-mono tabular-nums">{currentSession.startTime} AM</span>
+            <span className="font-mono tabular-nums text-blue-700 dark:text-blue-400 font-semibold">
+              {formatTime12h(currentSession.startTime)}
+            </span>
             <span aria-hidden="true">·</span>
             <span>Total Rostered: {members.length}</span>
           </div>
@@ -138,7 +141,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
       {/* Grid of Service Group Performance Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {groupMetrics.map((gm) => {
-          const isSelected = gm.group.id === selectedGroupId;
+          const isSelected = gm.group.id === activeGroupData?.group.id;
 
           return (
             <div
@@ -146,42 +149,42 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
               onClick={() => setSelectedGroupId(gm.group.id)}
               className={`cursor-pointer rounded-xl p-4 transition-all border text-left flex flex-col justify-between ${
                 isSelected
-                  ? 'bg-slate-900 text-white dark:bg-amber-600 dark:text-white border-transparent shadow-md'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-900 dark:text-slate-100'
+                  ? 'bg-gradient-to-br from-blue-600 to-indigo-700 text-white border-transparent shadow-md shadow-blue-600/15'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-slate-700 text-slate-900 dark:text-slate-100'
               }`}
             >
               <div>
-                {/* Header row with call time & duty badge */}
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-bold text-sm tracking-tight leading-snug">
                     {gm.group.name}
                   </h3>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditingCallTimeGroup(gm.group);
-                      setNewCallMinutes(gm.group.callTimeMinutesBefore);
-                    }}
-                    title="Adjust duty arrival call time"
-                    className={`p-1 rounded transition-colors ${
-                      isSelected
-                        ? 'text-white/80 hover:text-white hover:bg-white/10'
-                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Sliders className="w-3.5 h-3.5" />
-                  </button>
+                  {canManageGroups && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingCallTimeGroup(gm.group);
+                        setNewCallMinutes(gm.group.callTimeMinutesBefore);
+                      }}
+                      title="Adjust duty arrival call time"
+                      className={`p-1 rounded transition-colors ${
+                        isSelected
+                          ? 'text-white/80 hover:text-white hover:bg-white/10'
+                          : 'text-slate-400 hover:text-blue-600 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Sliders className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <div
                   className={`text-xs mt-1 ${
-                    isSelected ? 'text-white/70' : 'text-slate-500 dark:text-slate-400'
+                    isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   Call: {gm.targetCallFormatted} ({gm.group.callTimeMinutesBefore}m before)
                 </div>
 
-                {/* Key Numbers */}
                 <div className="mt-4 flex items-baseline justify-between">
                   <div>
                     <div className="text-2xl font-bold font-mono tracking-tight tabular-nums">
@@ -189,7 +192,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                     </div>
                     <div
                       className={`text-[11px] ${
-                        isSelected ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'
+                        isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       Present ({gm.attendancePct}%)
@@ -202,7 +205,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                     </div>
                     <div
                       className={`text-[11px] ${
-                        isSelected ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'
+                        isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       Punctuality
@@ -210,26 +213,24 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                   </div>
                 </div>
 
-                {/* Subtle Progress Bar */}
                 <div
                   className={`mt-3 h-1.5 rounded-full overflow-hidden ${
-                    isSelected ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800'
+                    isSelected ? 'bg-white/25' : 'bg-slate-100 dark:bg-slate-800'
                   }`}
                 >
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
-                      isSelected ? 'bg-white' : 'bg-amber-600 dark:bg-amber-500'
+                      isSelected ? 'bg-white' : 'bg-blue-600 dark:bg-blue-500'
                     }`}
                     style={{ width: `${gm.attendancePct}%` }}
                   />
                 </div>
               </div>
 
-              {/* Bottom metadata */}
               <div
                 className={`mt-4 pt-3 border-t text-[11px] flex items-center justify-between ${
                   isSelected
-                    ? 'border-white/20 text-white/80'
+                    ? 'border-white/20 text-blue-100'
                     : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
                 }`}
               >
@@ -244,27 +245,22 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
       {/* Selected Group Detail Section */}
       {activeGroupData && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5">
-          {/* Group Header Info */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  {activeGroupData.group.name} Roster & Duty Performance
-                </h2>
-              </div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {activeGroupData.group.name} Roster &amp; Duty Performance
+              </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {activeGroupData.group.description}
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-xs">
-              <div className="bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700">
-                <span className="text-slate-500 dark:text-slate-400">Department Lead: </span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {activeGroupData.group.leadName}
-                </span>
-                <span className="text-slate-400 ml-1.5">({activeGroupData.group.leadPhone})</span>
-              </div>
+            <div className="bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs">
+              <span className="text-slate-500 dark:text-slate-400">Department Lead: </span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                {activeGroupData.group.leadName}
+              </span>
+              <span className="text-slate-400 ml-1.5">({activeGroupData.group.leadPhone})</span>
             </div>
           </div>
 
@@ -304,7 +300,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
 
             <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-100 dark:border-slate-800">
               <div className="text-xs text-slate-500 dark:text-slate-400">Punctuality Score</div>
-              <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-1 tabular-nums font-mono">
+              <div className="text-base font-bold text-blue-700 dark:text-blue-400 mt-1 tabular-nums font-mono">
                 {activeGroupData.punctualityPct}%
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
@@ -329,81 +325,89 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {activeGroupMembers.map((member) => {
-                  const record = todayRecords.find(r => r.memberId === member.id);
-                  const isPresent = !!record;
+                {activeGroupMembers.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-6 text-center text-slate-400">
+                      No active members currently assigned to this service group.
+                    </td>
+                  </tr>
+                ) : (
+                  activeGroupMembers.map((member) => {
+                    const record = todayRecords.find(r => r.memberId === member.id);
+                    const isPresent = !!record;
 
-                  return (
-                    <tr
-                      key={member.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-3 px-3 font-semibold text-slate-900 dark:text-slate-100">
-                        <button
-                          onClick={() => onOpenMemberProfile(member)}
-                          className="hover:text-amber-700 dark:hover:text-amber-400 transition-colors text-left"
-                        >
-                          {member.fullName}
-                        </button>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-slate-500 tabular-nums">
-                        {member.memberCode}
-                      </td>
-                      <td className="py-3 px-3 text-slate-600 dark:text-slate-400">
-                        {member.roleInGroup}
-                      </td>
-                      <td className="py-3 px-3">
-                        {isPresent ? (
-                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                            Present
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 italic">Pending Arrival</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-mono tabular-nums text-slate-900 dark:text-slate-100 font-medium">
-                        {record ? record.checkInTimeFormatted : '—'}
-                      </td>
-                      <td className="py-3 px-3">
-                        {record ? (
-                          <span
-                            className={`font-medium tabular-nums ${
-                              record.arrivalDifferenceMinutes <= 0
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-amber-700 dark:text-amber-400'
-                            }`}
-                          >
-                            {record.arrivalDifferenceMinutes <= 0
-                              ? `${Math.abs(record.arrivalDifferenceMinutes)}m early`
-                              : `+${record.arrivalDifferenceMinutes}m late`}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-slate-500">
-                        {record ? record.checkInMethod : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        {!isPresent ? (
-                          <button
-                            onClick={() => checkInMember(member.id)}
-                            className="px-2.5 py-1 text-xs font-semibold text-slate-900 dark:text-amber-400 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors"
-                          >
-                            Check In
-                          </button>
-                        ) : (
+                    return (
+                      <tr
+                        key={member.id}
+                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      >
+                        <td className="py-3 px-3 font-semibold text-slate-900 dark:text-slate-100">
                           <button
                             onClick={() => onOpenMemberProfile(member)}
-                            className="px-2.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                            className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left"
                           >
-                            View Record
+                            {member.fullName}
                           </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-500 tabular-nums">
+                          {member.memberCode}
+                        </td>
+                        <td className="py-3 px-3 text-slate-600 dark:text-slate-400">
+                          {member.roleInGroup}
+                        </td>
+                        <td className="py-3 px-3">
+                          {isPresent ? (
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              Present
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">Pending Arrival</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 font-mono tabular-nums text-slate-900 dark:text-slate-100 font-medium">
+                          {record ? record.checkInTimeFormatted : '—'}
+                        </td>
+                        <td className="py-3 px-3">
+                          {record ? (
+                            <span
+                              className={`font-medium tabular-nums ${
+                                record.arrivalDifferenceMinutes <= 0
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {record.arrivalDifferenceMinutes <= 0
+                                ? `${Math.abs(record.arrivalDifferenceMinutes)}m early`
+                                : `+${record.arrivalDifferenceMinutes}m late`}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-slate-500">
+                          {record ? record.checkInMethod : '—'}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          {!isPresent ? (
+                            <button
+                              onClick={() => checkInMember(member.id)}
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors"
+                            >
+                              Check In
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => onOpenMemberProfile(member)}
+                              className="px-2.5 py-1 text-xs font-medium text-blue-600 hover:underline"
+                            >
+                              View Record
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -418,7 +422,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
               Configure Duty Arrival Buffer
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Set expected minutes before Sunday service start ({currentSession.startTime} AM) for{' '}
+              Set expected minutes before service start ({formatTime12h(currentSession.startTime)}) for{' '}
               <strong className="text-slate-800 dark:text-slate-200">
                 {editingCallTimeGroup.name}
               </strong>
@@ -438,12 +442,12 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                     required
                     value={newCallMinutes}
                     onChange={(e) => setNewCallMinutes(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                   <span className="text-xs text-slate-500 shrink-0 font-medium">Minutes</span>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1.5">
-                  Example: 45 min buffer means this team is expected at 07:15 AM for an 08:00 AM service.
+                  Example: a 45-minute buffer expects this team 45 minutes prior to {formatTime12h(currentSession.startTime)}.
                 </p>
               </div>
 
@@ -457,7 +461,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg shadow-sm"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm"
                 >
                   Save Call Time
                 </button>

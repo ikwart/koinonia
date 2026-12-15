@@ -1,6 +1,7 @@
 import React from 'react';
 import { useChurch } from '../context/ChurchContext';
-import { X, Printer, Download, Sparkles } from 'lucide-react';
+import { formatTime12h } from '../data/seedData';
+import { X, Printer, Download } from 'lucide-react';
 
 interface PrintReportModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
   onClose,
 }) => {
   const {
+    activeChurch,
     currentSession,
     serviceGroups,
     members,
@@ -37,7 +39,7 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs print:p-0 print:bg-white">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl max-h-[95vh] overflow-y-auto print:border-none print:shadow-none print:max-w-none print:p-0 print:bg-white print:text-black">
-        {/* Modal Controls (Hidden in print) */}
+        {/* Modal Controls */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 print:hidden">
           <div className="flex items-center gap-2">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -56,7 +58,7 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             </button>
             <button
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 rounded-lg hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print Brief</span>
@@ -70,31 +72,29 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
           </div>
         </div>
 
-        {/* Printable Church Brief Document */}
+        {/* Printable Document */}
         <div className="mt-6 space-y-6 text-slate-900 dark:text-slate-100 print:text-black">
-          {/* Document Header */}
-          <div className="border-b-2 border-slate-900 dark:border-slate-700 pb-4">
+          <div className="border-b-2 border-blue-700 pb-4">
             <div className="flex justify-between items-start">
               <div>
                 <h1 className="text-2xl font-extrabold tracking-tight">
-                  Koinonia Church Attendance & Arrival Report
+                  {activeChurch?.name || 'Koinonia Church'} — Attendance &amp; Arrival Report
                 </h1>
                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   <span>Session: {currentSession.name}</span>
                   <span className="mx-2">·</span>
                   <span>Date: {currentSession.date}</span>
                   <span className="mx-2">·</span>
-                  <span>Service Time: {currentSession.startTime} AM</span>
+                  <span>Service Time: {formatTime12h(currentSession.startTime)}</span>
                 </div>
               </div>
               <div className="text-right text-xs text-slate-500 dark:text-slate-400 font-mono">
                 <div>Generated: {new Date().toLocaleDateString()}</div>
-                <div>Status: Verified Official</div>
+                <div>Koinonia Time Brief</div>
               </div>
             </div>
           </div>
 
-          {/* Executive KPI Summary */}
           <div className="grid grid-cols-4 gap-3 text-center border border-slate-200 dark:border-slate-800 rounded-lg p-3 bg-slate-50/50 dark:bg-slate-800/40 print:border print:bg-white">
             <div>
               <div className="text-xs text-slate-500 font-medium">Sanctuary Attendance</div>
@@ -108,12 +108,10 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
 
             <div>
               <div className="text-xs text-slate-500 font-medium">Duty Punctuality</div>
-              <div className="text-xl font-bold font-mono mt-0.5 tabular-nums text-slate-900 dark:text-white">
+              <div className="text-xl font-bold font-mono mt-0.5 tabular-nums text-blue-700 dark:text-blue-400">
                 {overallPunctualityPct}%
               </div>
-              <div className="text-[11px] text-slate-500">
-                {onTimeCount} on-time/early
-              </div>
+              <div className="text-[11px] text-slate-500">{onTimeCount} on-time/early</div>
             </div>
 
             <div>
@@ -127,15 +125,18 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             <div>
               <div className="text-xs text-slate-500 font-medium">Late Inflow</div>
               <div className="text-xl font-bold font-mono mt-0.5 tabular-nums text-amber-700 dark:text-amber-400">
-                {todayRecords.filter(r => r.punctualityStatus === 'late-mild' || r.punctualityStatus === 'late-severe').length}
+                {
+                  todayRecords.filter(
+                    r => r.punctualityStatus === 'late-mild' || r.punctualityStatus === 'late-severe'
+                  ).length
+                }
               </div>
               <div className="text-[11px] text-slate-500">Requires follow-up</div>
             </div>
           </div>
 
-          {/* AI Executive Summary if available */}
           {aiReport && (
-            <div className="p-4 rounded-lg bg-amber-50/60 dark:bg-slate-800/60 border border-amber-200/60 dark:border-slate-700 text-xs space-y-2 print:border">
+            <div className="p-4 rounded-lg bg-blue-50/60 dark:bg-slate-800/60 border border-blue-200/60 dark:border-slate-700 text-xs space-y-2 print:border">
               <div className="font-bold text-slate-900 dark:text-white text-sm">
                 Executive Synthesis
               </div>
@@ -145,7 +146,6 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             </div>
           )}
 
-          {/* Service Group Attendance Table */}
           <div>
             <h3 className="text-sm font-bold mb-2 uppercase tracking-wide text-slate-700 dark:text-slate-300">
               Departmental Service Groups Breakdown
@@ -165,9 +165,13 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
                 {serviceGroups.map((g) => {
                   const gMembers = members.filter(m => m.groupId === g.id && m.isActive);
                   const gRecords = todayRecords.filter(r => r.groupId === g.id);
-                  const onTime = gRecords.filter(r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time');
-                  const attPct = gMembers.length > 0 ? Math.round((gRecords.length / gMembers.length) * 100) : 0;
-                  const puncPct = gRecords.length > 0 ? Math.round((onTime.length / gRecords.length) * 100) : 0;
+                  const onTime = gRecords.filter(
+                    r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
+                  );
+                  const attPct =
+                    gMembers.length > 0 ? Math.round((gRecords.length / gMembers.length) * 100) : 0;
+                  const puncPct =
+                    gRecords.length > 0 ? Math.round((onTime.length / gRecords.length) * 100) : 0;
 
                   return (
                     <tr key={g.id}>
@@ -192,7 +196,6 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             </table>
           </div>
 
-          {/* Individual Arrivals Table */}
           <div>
             <h3 className="text-sm font-bold mb-2 uppercase tracking-wide text-slate-700 dark:text-slate-300">
               Sanctuary Check-In Roster ({todayRecords.length} Records)
@@ -211,7 +214,9 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {todayRecords.map((r) => (
                   <tr key={r.id}>
-                    <td className="py-1.5 px-2 font-medium">{r.memberName} ({r.memberCode})</td>
+                    <td className="py-1.5 px-2 font-medium">
+                      {r.memberName} ({r.memberCode})
+                    </td>
                     <td className="py-1.5 px-2 text-slate-600 dark:text-slate-400">{r.groupName}</td>
                     <td className="py-1.5 px-2 font-mono tabular-nums">{r.checkInTimeFormatted}</td>
                     <td className="py-1.5 px-2 capitalize">{r.punctualityStatus.replace('-', ' ')}</td>
@@ -223,16 +228,15 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             </table>
           </div>
 
-          {/* Signature / Certification Block */}
           <div className="pt-8 mt-6 border-t border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-8 text-xs">
             <div>
               <div className="border-b border-slate-400 pb-1 mb-1 w-48" />
-              <div className="font-semibold">Head Usher / Deacon in Charge</div>
+              <div className="font-semibold">Head Attendance Officer / Usher Lead</div>
               <div className="text-slate-500 text-[11px]">Sanctuary Reception Desk</div>
             </div>
             <div>
               <div className="border-b border-slate-400 pb-1 mb-1 w-48" />
-              <div className="font-semibold">Executive Pastor / Church Administrator</div>
+              <div className="font-semibold">Church Administrator / Senior Pastor</div>
               <div className="text-slate-500 text-[11px]">Pastoral Oversight</div>
             </div>
           </div>

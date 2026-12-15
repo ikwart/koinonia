@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useChurch } from '../context/ChurchContext';
+import { formatTime12h } from '../data/seedData';
 import {
   Search,
   CheckCircle2,
@@ -8,10 +9,7 @@ import {
   UserPlus,
   RotateCcw,
   SlidersHorizontal,
-  ChevronRight,
-  Sparkles,
-  AlertCircle,
-  Building2,
+  CalendarPlus,
 } from 'lucide-react';
 import { ChurchMember, PunctualityStatus } from '../types/church';
 
@@ -25,12 +23,18 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
   onOpenMemberProfile,
 }) => {
   const {
+    activeChurch,
     members,
     serviceGroups,
     currentSession,
     todayRecords,
     checkInMember,
     undoCheckIn,
+    createSession,
+    addChurchTiming,
+    isChurchAdmin,
+    isSuperAdmin,
+    isAttendanceOfficer,
   } = useChurch();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,13 +50,31 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
   const [customTimeInput, setCustomTimeInput] = useState('');
   const [customTimeNotes, setCustomTimeNotes] = useState('');
 
+  // Attendance Session Creation Modal
+  const [isNewSessionOpen, setIsNewSessionOpen] = useState(false);
+  const [newSessionName, setNewSessionName] = useState('Sunday Morning Worship Service');
+  const [newSessionDate, setNewSessionDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newSessionStart, setNewSessionStart] = useState(activeChurch?.defaultServiceStartTime || '08:00');
+  const [newSessionDoors, setNewSessionDoors] = useState(activeChurch?.defaultDoorsOpenTime || '07:00');
+  const [newSessionLocation, setNewSessionLocation] = useState(activeChurch?.location || 'Main Sanctuary');
+  const [saveAsChurchTiming, setSaveAsChurchTiming] = useState(false);
+
+  useEffect(() => {
+    if (activeChurch) {
+      const primary = activeChurch.serviceTimings?.find(t => t.isPrimary) || activeChurch.serviceTimings?.[0];
+      setNewSessionName(primary?.label || 'Sunday Morning Worship Service');
+      setNewSessionStart(primary?.startTime || activeChurch.defaultServiceStartTime || '08:00');
+      setNewSessionDoors(primary?.doorsOpenTime || activeChurch.defaultDoorsOpenTime || '07:00');
+      setNewSessionLocation(primary?.location || activeChurch.location || 'Main Sanctuary');
+    }
+  }, [activeChurch]);
+
   // Live clock tick
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Format current live clock
   const timeFormatted = useMemo(() => {
     return currentTime.toLocaleTimeString([], {
       hour: '2-digit',
@@ -61,7 +83,6 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     });
   }, [currentTime]);
 
-  // Calculate service start delta
   const serviceStartStatus = useMemo(() => {
     const [h, m] = currentSession.startTime.split(':').map(Number);
     const serviceDate = new Date();
@@ -82,14 +103,12 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     }
   }, [currentTime, currentSession.startTime]);
 
-  // Map of checked-in member IDs for O(1) lookups
   const checkedInMap = useMemo(() => {
     const map = new Map<string, typeof todayRecords[0]>();
     todayRecords.forEach(r => map.set(r.memberId, r));
     return map;
   }, [todayRecords]);
 
-  // Filtered members list
   const filteredMembers = useMemo(() => {
     return members.filter(m => {
       if (!m.isActive) return false;
@@ -106,7 +125,6 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     });
   }, [members, selectedGroupFilter, searchQuery]);
 
-  // Stats for the active filter
   const filterStats = useMemo(() => {
     const total = filteredMembers.length;
     const checked = filteredMembers.filter(m => checkedInMap.has(m.id)).length;
@@ -117,10 +135,9 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     };
   }, [filteredMembers, checkedInMap]);
 
-  // Handle instant 1-tap check-in
   const handleQuickCheckIn = (member: ChurchMember) => {
     const res = checkInMember(member.id, {
-      method: 'Usher Station',
+      method: isAttendanceOfficer ? 'Attendance Officer' : 'Usher Station',
     });
 
     if (res.success) {
@@ -132,14 +149,13 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
-  // Handle custom retroactive check-in
   const handleCustomCheckInSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customTimeTargetMember || !customTimeInput) return;
 
     const res = checkInMember(customTimeTargetMember.id, {
       customTimeStr: customTimeInput,
-      method: 'Admin Manual',
+      method: isAttendanceOfficer ? 'Attendance Officer' : 'Admin Manual',
       notes: customTimeNotes,
     });
 
@@ -155,7 +171,42 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
-  // Helper for punctuality styling (Clean text labels paired with subtle dot indicator)
+  const handleCreateSessionSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSessionName.trim()) return;
+
+    if (saveAsChurchTiming && isChurchAdmin && activeChurch) {
+      addChurchTiming(
+        activeChurch.id,
+        {
+          label: newSessionName.trim(),
+          dayOfWeek: 'Sunday',
+          startTime: newSessionStart,
+          doorsOpenTime: newSessionDoors,
+          location: newSessionLocation.trim() || 'Main Sanctuary',
+          isPrimary: false,
+        },
+        false
+      );
+    }
+
+    const created = createSession({
+      name: newSessionName.trim(),
+      date: newSessionDate,
+      startTime: newSessionStart,
+      doorsOpenTime: newSessionDoors,
+      location: newSessionLocation.trim() || 'Main Sanctuary',
+      targetAttendance: Math.max(members.length, 50),
+    });
+    setIsNewSessionOpen(false);
+    setSaveAsChurchTiming(false);
+    setFeedbackMessage({
+      text: `Active attendance session switched to "${created.name}" (${created.date} · ${formatTime12h(created.startTime)}).`,
+      type: 'success',
+    });
+    setTimeout(() => setFeedbackMessage(null), 5000);
+  };
+
   const getPunctualityBadge = (status: PunctualityStatus, diffMinutes: number) => {
     const diffStr = diffMinutes <= 0 ? `${Math.abs(diffMinutes)}m early` : `${diffMinutes}m late`;
 
@@ -168,7 +219,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
         );
       case 'on-time':
         return (
-          <span className="text-xs font-medium text-sky-700 dark:text-sky-300 tabular-nums">
+          <span className="text-xs font-medium text-blue-700 dark:text-blue-300 tabular-nums">
             On Time ({diffStr})
           </span>
         );
@@ -191,51 +242,61 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     <div className="space-y-6">
       {/* Live Station Header & Clock Banner */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Sanctuary Door Usher Station</span>
+              <span>{activeChurch?.name || 'Sanctuary'} Attendance Desk</span>
               <span aria-hidden="true">·</span>
-              <span>{currentSession.name}</span>
+              <span className="text-blue-600 dark:text-blue-400 font-medium">{currentSession.name}</span>
             </div>
             <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Member Arrival & Check-In Desk
+              Member Arrival &amp; Check-In Desk
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Record real-time arrivals. Punctuality is benchmarked against group duty call times.
+              Record real-time Sunday arrivals. Punctuality is benchmarked against each group's call time.
             </p>
           </div>
 
-          {/* Sanctuary Digital Clock & Service Countdown */}
-          <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-3 shrink-0">
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
-                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Sanctuary Time</span>
+          {/* Sanctuary Digital Clock & Session Action */}
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              onClick={() => setIsNewSessionOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 border border-blue-200 dark:border-blue-800 rounded-lg transition-colors"
+            >
+              <CalendarPlus className="w-4 h-4" />
+              <span>New Session</span>
+            </button>
+
+            <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2.5">
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
+                  <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Sanctuary Time</span>
+                </div>
+                <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-slate-50 tracking-tight tabular-nums">
+                  {timeFormatted}
+                </div>
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-50 tracking-tight tabular-nums">
-                {timeFormatted}
-              </div>
-            </div>
-            <div className="h-9 w-px bg-slate-200 dark:bg-slate-700" />
-            <div className="text-right">
-              <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Service {currentSession.startTime} AM
-              </div>
-              <div className="text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums">
-                {serviceStartStatus.label}
+              <div className="h-9 w-px bg-slate-200 dark:bg-slate-700" />
+              <div className="text-right">
+                <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  Service {formatTime12h(currentSession.startTime)}
+                </div>
+                <div className="text-xs font-semibold text-blue-700 dark:text-blue-400 tabular-nums">
+                  {serviceStartStatus.label}
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Feedback Alert if active */}
+        {/* Feedback Alert */}
         {feedbackMessage && (
           <div
             className={`mt-4 p-3 rounded-lg text-xs font-medium flex items-center justify-between ${
               feedbackMessage.type === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
-                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800'
+                : 'bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 border border-blue-200 dark:border-blue-800'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -252,11 +313,10 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
         )}
       </div>
 
-      {/* Main Two-Column Layout: Search & Member Roster (Left 8 cols) + Live Arrivals Feed (Right 4 cols) */}
+      {/* Main Two-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Filter Controls & Members Grid */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Search Bar & Action Buttons */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs space-y-3">
             <div className="flex flex-col sm:flex-row items-center gap-3">
               <div className="relative flex-1 w-full">
@@ -266,7 +326,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                   placeholder="Search member name, code (e.g. KP-1006), or phone..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 dark:focus:ring-amber-400 transition-all"
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -278,13 +338,15 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                 )}
               </div>
 
-              <button
-                onClick={onOpenAddMember}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 dark:bg-amber-600 dark:hover:bg-amber-500 rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-xs"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Add Member</span>
-              </button>
+              {(isChurchAdmin || isSuperAdmin) && (
+                <button
+                  onClick={onOpenAddMember}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Add Member</span>
+                </button>
+              )}
             </div>
 
             {/* Service Group Segmented Filter Tabs */}
@@ -293,7 +355,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                 onClick={() => setSelectedGroupFilter('all')}
                 className={`px-3 py-1.5 font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
                   selectedGroupFilter === 'all'
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    ? 'bg-blue-600 text-white'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
@@ -307,7 +369,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                     onClick={() => setSelectedGroupFilter(g.id)}
                     className={`px-3 py-1.5 font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
                       selectedGroupFilter === g.id
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                        ? 'bg-blue-600 text-white'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
@@ -322,7 +384,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
               <div className="flex items-center gap-2 tabular-nums">
                 <span>Showing {filteredMembers.length} members</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                <span className="font-semibold text-blue-700 dark:text-blue-400">
                   {filterStats.checked} Present ({filterStats.percentage}%)
                 </span>
                 <span aria-hidden="true">·</span>
@@ -340,14 +402,16 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                   No church members found
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                  Try adjusting your search criteria or register this individual as a new church member.
+                  Try adjusting your search criteria or check with a Church Administrator to register a new member.
                 </p>
-                <button
-                  onClick={onOpenAddMember}
-                  className="mt-4 px-3.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-lg hover:bg-amber-100 transition-colors"
-                >
-                  Register New Member
-                </button>
+                {(isChurchAdmin || isSuperAdmin) && (
+                  <button
+                    onClick={onOpenAddMember}
+                    className="mt-4 px-3.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 rounded-lg hover:bg-blue-100 transition-colors"
+                  >
+                    Register New Member
+                  </button>
+                )}
               </div>
             ) : (
               filteredMembers.map((member) => {
@@ -360,16 +424,15 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                     key={member.id}
                     className={`bg-white dark:bg-slate-900 border rounded-xl p-3.5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                       isChecked
-                        ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/20 dark:bg-emerald-950/10'
-                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                        ? 'border-blue-200 dark:border-blue-900/60 bg-blue-50/30 dark:bg-blue-950/10'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-blue-200 dark:hover:border-slate-700'
                     }`}
                   >
-                    {/* Member Details */}
                     <div className="flex items-start gap-3 min-w-0">
                       <div
                         className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
                           isChecked
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200'
+                            ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
                             : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
@@ -385,7 +448,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={() => onOpenMemberProfile(member)}
-                            className="text-sm font-semibold text-slate-900 dark:text-slate-100 hover:text-amber-700 dark:hover:text-amber-400 transition-colors text-left truncate"
+                            className="text-sm font-semibold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left truncate"
                           >
                             {member.fullName}
                           </button>
@@ -406,7 +469,6 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                       </div>
                     </div>
 
-                    {/* Check-In Status & Action Buttons */}
                     <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                       {isChecked ? (
                         <div className="flex items-center gap-3">
@@ -426,7 +488,6 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                         </div>
                       ) : (
                         <div className="flex items-center gap-2">
-                          {/* Retroactive Time Option Button */}
                           <button
                             onClick={() => {
                               setCustomTimeTargetMember(member);
@@ -436,15 +497,14 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                               setCustomTimeInput(`${hh}:${mm}`);
                             }}
                             title="Set retroactive arrival time"
-                            className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
+                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5" />
                           </button>
 
-                          {/* Instant 1-Tap Check-In */}
                           <button
                             onClick={() => handleQuickCheckIn(member)}
-                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
                           >
                             <UserCheck className="w-3.5 h-3.5" />
                             <span>Check In</span>
@@ -459,7 +519,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Live Arrival Stream & Door Queue Log */}
+        {/* Right Column: Live Arrival Stream */}
         <div className="lg:col-span-4 space-y-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -471,12 +531,11 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                   Latest members entering the sanctuary
                 </p>
               </div>
-              <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              <span className="text-xs font-mono font-semibold text-blue-700 dark:text-blue-400 tabular-nums">
                 {todayRecords.length} Logged
               </span>
             </div>
 
-            {/* List of checked in records */}
             <div className="mt-3 space-y-2.5 max-h-[580px] overflow-y-auto pr-1">
               {todayRecords.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -549,20 +608,20 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                   required
                   value={customTimeInput}
                   onChange={(e) => setCustomTimeInput(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Optional Pastoral or Usher Note
+                  Optional Note
                 </label>
                 <input
                   type="text"
                   placeholder="e.g. Arrived early for sound check setup..."
                   value={customTimeNotes}
                   onChange={(e) => setCustomTimeNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -576,9 +635,148 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg shadow-sm"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm"
                 >
                   Save Check-In
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create Attendance Session Modal */}
+      {isNewSessionOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-lg w-full shadow-xl">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Create Attendance Session
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Choose one of {activeChurch?.name}&apos;s saved church timings or configure a custom session time.
+            </p>
+
+            {/* Saved Church Timings Presets */}
+            {(activeChurch?.serviceTimings || []).length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Saved Church Timings
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeChurch?.serviceTimings.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setNewSessionName(t.label);
+                        setNewSessionStart(t.startTime);
+                        setNewSessionDoors(t.doorsOpenTime);
+                        setNewSessionLocation(t.location || activeChurch.location || 'Main Sanctuary');
+                        setSaveAsChurchTiming(false);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                        newSessionName === t.label && newSessionStart === t.startTime
+                          ? 'bg-blue-50 border-blue-300 text-blue-700'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-200'
+                      }`}
+                    >
+                      {t.label} · {formatTime12h(t.startTime)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateSessionSubmit} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Session Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newSessionName}
+                  onChange={(e) => setNewSessionName(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={newSessionDate}
+                    onChange={(e) => setNewSessionDate(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Doors Open
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={newSessionDoors}
+                    onChange={(e) => setNewSessionDoors(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Service Start
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={newSessionStart}
+                    onChange={(e) => setNewSessionStart(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Sanctuary / Location
+                </label>
+                <input
+                  type="text"
+                  value={newSessionLocation}
+                  onChange={(e) => setNewSessionLocation(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              {isChurchAdmin && (
+                <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-medium pt-1">
+                  <input
+                    type="checkbox"
+                    checked={saveAsChurchTiming}
+                    onChange={(e) => setSaveAsChurchTiming(e.target.checked)}
+                    className="rounded text-blue-600 focus:ring-blue-600"
+                  />
+                  <span>Also save this timing to my church&apos;s recurring service timings</span>
+                </label>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewSessionOpen(false)}
+                  className="px-3.5 py-2 font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs"
+                >
+                  Create &amp; Activate
                 </button>
               </div>
             </form>

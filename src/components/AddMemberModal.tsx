@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useChurch } from '../context/ChurchContext';
-import { X, UserPlus, Check } from 'lucide-react';
+import { X, UserPlus } from 'lucide-react';
 
 interface AddMemberModalProps {
   isOpen: boolean;
@@ -11,11 +11,17 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
   const { serviceGroups, addMember, checkInMember } = useChurch();
 
   const [fullName, setFullName] = useState('');
-  const [groupId, setGroupId] = useState(serviceGroups[0]?.id || 'general');
+  const [groupId, setGroupId] = useState(serviceGroups[0]?.id || '');
   const [roleInGroup, setRoleInGroup] = useState<'Member' | 'Leader' | 'Assistant' | 'Volunteer' | 'Pastor'>('Member');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [autoCheckIn, setAutoCheckIn] = useState(true);
+
+  useEffect(() => {
+    if (serviceGroups.length > 0 && !serviceGroups.some(g => g.id === groupId)) {
+      setGroupId(serviceGroups[0].id);
+    }
+  }, [serviceGroups, groupId]);
 
   if (!isOpen) return null;
 
@@ -25,7 +31,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
 
     const newMember = addMember({
       fullName: fullName.trim(),
-      groupId,
+      groupId: groupId || serviceGroups[0]?.id || 'general',
       roleInGroup,
       phone: phone.trim() || '(555) 000-0000',
       email: email.trim() || `${fullName.toLowerCase().replace(/\s+/g, '.')}@church.org`,
@@ -38,6 +44,9 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
       });
     }
 
+    setFullName('');
+    setPhone('');
+    setEmail('');
     onClose();
   };
 
@@ -46,7 +55,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-lg w-full shadow-2xl">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center">
               <UserPlus className="w-4 h-4" />
             </div>
             <div>
@@ -79,7 +88,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
               placeholder="e.g. Grace Victoria Campbell"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
@@ -91,7 +100,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
               <select
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 {serviceGroups.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -108,7 +117,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
               <select
                 value={roleInGroup}
                 onChange={(e) => setRoleInGroup(e.target.value as any)}
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="Member">Member</option>
                 <option value="Volunteer">Volunteer</option>
@@ -129,7 +138,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
                 placeholder="(555) 123-4567"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
 
@@ -142,7 +151,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
                 placeholder="grace@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
           </div>
@@ -153,7 +162,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
                 type="checkbox"
                 checked={autoCheckIn}
                 onChange={(e) => setAutoCheckIn(e.target.checked)}
-                className="rounded text-amber-600 focus:ring-amber-500"
+                className="rounded text-blue-600 focus:ring-blue-600"
               />
               <span>Automatically check this member in for today's service now</span>
             </label>
@@ -169,9 +178,9 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 rounded-lg shadow-sm"
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm"
             >
-              Save & Register
+              Save &amp; Register
             </button>
           </div>
         </form>

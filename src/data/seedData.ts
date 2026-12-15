@@ -1,19 +1,239 @@
-import { ServiceGroup, ServiceSession, ChurchMember, AttendanceRecord, HistoricalSundaySummary } from '../types/church';
+import {
+  ServiceGroup,
+  ServiceSession,
+  ChurchMember,
+  AttendanceRecord,
+  HistoricalSundaySummary,
+  ChurchWorkspace,
+  AuthAccountRecord,
+  AttendanceOfficer,
+  PlatformSettings,
+} from '../types/church';
+
+export const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
+  platformName: 'Koinonia Time',
+  supportEmail: 'support@koinoniatime.org',
+  allowSelfRegistration: true,
+  requireEmailVerification: true,
+  maintenanceNotice: '',
+};
+
+export const INITIAL_CHURCHES: ChurchWorkspace[] = [
+  {
+    id: 'church-koinonia',
+    slug: 'koinonia-central',
+    name: 'Koinonia Central Sanctuary',
+    email: 'office@koinoniacentral.org',
+    phone: '(555) 234-8000',
+    location: 'Atlanta, GA',
+    status: 'active',
+    defaultServiceStartTime: '08:00',
+    defaultDoorsOpenTime: '07:00',
+    serviceTimings: [
+      {
+        id: 'timing-kc-1',
+        label: 'Sunday Morning First Service',
+        dayOfWeek: 'Sunday',
+        startTime: '08:00',
+        doorsOpenTime: '07:00',
+        location: 'Main Sanctuary',
+        isPrimary: true,
+      },
+      {
+        id: 'timing-kc-2',
+        label: 'Sunday Second Celebration Service',
+        dayOfWeek: 'Sunday',
+        startTime: '10:30',
+        doorsOpenTime: '09:45',
+        location: 'Main Sanctuary',
+        isPrimary: false,
+      },
+    ],
+    createdAt: '2025-01-12',
+    adminName: 'Pastor Samuel Evans',
+    adminEmail: 'admin@koinoniacentral.org',
+  },
+  {
+    id: 'church-grace-harbor',
+    slug: 'grace-harbor',
+    name: 'Grace Harbor Fellowship',
+    email: 'connect@graceharbor.org',
+    phone: '(555) 391-4420',
+    location: 'Charlotte, NC',
+    status: 'active',
+    defaultServiceStartTime: '08:00',
+    defaultDoorsOpenTime: '07:15',
+    serviceTimings: [
+      {
+        id: 'timing-gh-1',
+        label: 'Harbor Sunday Morning Worship',
+        dayOfWeek: 'Sunday',
+        startTime: '08:00',
+        doorsOpenTime: '07:15',
+        location: 'Harbor Auditorium',
+        isPrimary: true,
+      },
+    ],
+    createdAt: '2025-06-04',
+    adminName: 'Pastor Samuel Evans',
+    adminEmail: 'admin@koinoniacentral.org',
+  },
+  {
+    id: 'church-living-hope',
+    slug: 'living-hope',
+    name: 'Living Hope Chapel',
+    email: 'info@livinghopechapel.org',
+    phone: '(555) 602-1190',
+    location: 'Austin, TX',
+    status: 'pending_verification',
+    defaultServiceStartTime: '09:00',
+    defaultDoorsOpenTime: '08:15',
+    serviceTimings: [
+      {
+        id: 'timing-lh-1',
+        label: 'Sunday Worship Gathering',
+        dayOfWeek: 'Sunday',
+        startTime: '09:00',
+        doorsOpenTime: '08:15',
+        location: 'Chapel Hall',
+        isPrimary: true,
+      },
+    ],
+    createdAt: '2026-12-01',
+    adminName: 'Pastor Miriam Okafor',
+    adminEmail: 'miriam@livinghopechapel.org',
+  },
+];
+
+export const INITIAL_AUTH_ACCOUNTS: AuthAccountRecord[] = [
+  {
+    id: 'auth-super-1',
+    fullName: 'Daniel Mercer',
+    email: 'superadmin@koinoniatime.org',
+    passwordHash: 'Platform2026!',
+    role: 'super_admin',
+    isEmailVerified: true,
+    churchIds: ['church-koinonia', 'church-grace-harbor', 'church-living-hope'],
+    title: 'Platform Super Administrator',
+    phone: '(555) 100-0001',
+  },
+  {
+    id: 'auth-admin-multi',
+    fullName: 'Pastor Samuel Evans',
+    email: 'admin@koinoniacentral.org',
+    passwordHash: 'Church2026!',
+    role: 'church_admin',
+    isEmailVerified: true,
+    churchIds: ['church-koinonia', 'church-grace-harbor'],
+    title: 'Church Administrator (Multi-Campus)',
+    phone: '(555) 789-0123',
+  },
+  {
+    id: 'auth-officer-1',
+    fullName: 'Deacon Caleb Vance',
+    email: 'officer@koinoniacentral.org',
+    passwordHash: 'Officer2026!',
+    role: 'attendance_officer',
+    isEmailVerified: true,
+    churchIds: ['church-koinonia'],
+    title: 'Head Sanctuary Attendance Officer',
+    phone: '(555) 234-8901',
+  },
+];
+
+export const INITIAL_OFFICERS: AttendanceOfficer[] = [
+  {
+    id: 'off-1',
+    churchId: 'church-koinonia',
+    fullName: 'Deacon Caleb Vance',
+    email: 'officer@koinoniacentral.org',
+    phone: '(555) 234-8901',
+    status: 'active',
+    assignedStation: 'Main Sanctuary North Doors',
+    addedAt: '2025-02-10',
+  },
+  {
+    id: 'off-2',
+    churchId: 'church-koinonia',
+    fullName: 'Rebecca Sterling',
+    email: 'rebecca.s@koinonia.org',
+    phone: '(555) 234-8903',
+    status: 'active',
+    assignedStation: 'Foyer Welcome Kiosk',
+    addedAt: '2025-05-18',
+  },
+  {
+    id: 'off-3',
+    churchId: 'church-grace-harbor',
+    fullName: 'Nathaniel Brooks',
+    email: 'nathaniel@graceharbor.org',
+    phone: '(555) 391-4429',
+    status: 'active',
+    assignedStation: 'Sanctuary Main Entrance',
+    addedAt: '2025-06-15',
+  },
+];
+
+export const DEFAULT_GROUP_TEMPLATES: Omit<ServiceGroup, 'id' | 'churchId'>[] = [
+  {
+    name: 'Ushering & Sanctuary Protocol',
+    category: 'hospitality',
+    description: 'Welcoming congregation, bulletin distribution, offering collection, and seating logistics.',
+    leadName: 'Head Usher',
+    leadPhone: '(555) 000-0101',
+    callTimeMinutesBefore: 45,
+    colorTheme: 'blue',
+    accentHex: '#1D4ED8',
+  },
+  {
+    name: 'Praise & Worship Choir',
+    category: 'worship',
+    description: 'Vocalists, band musicians, pre-service acoustic soundchecks, and congregational praise leading.',
+    leadName: 'Worship Director',
+    leadPhone: '(555) 000-0102',
+    callTimeMinutesBefore: 40,
+    colorTheme: 'indigo',
+    accentHex: '#4F46E5',
+  },
+  {
+    name: 'Media, Sound & Broadcast',
+    category: 'technical',
+    description: 'Sanctuary PA mixing, multi-cam live broadcast, projection slides, and lighting desk.',
+    leadName: 'Media Lead',
+    leadPhone: '(555) 000-0103',
+    callTimeMinutesBefore: 45,
+    colorTheme: 'sky',
+    accentHex: '#0284C7',
+  },
+  {
+    name: 'Sanctuary Congregation',
+    category: 'congregation',
+    description: 'General church members and families attending Sunday morning worship service.',
+    leadName: 'Congregational Care Team',
+    leadPhone: '(555) 000-0104',
+    callTimeMinutesBefore: 0,
+    colorTheme: 'slate',
+    accentHex: '#475569',
+  },
+];
 
 export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
+  // Koinonia Central groups
   {
     id: 'ushers',
+    churchId: 'church-koinonia',
     name: 'Ushering & Sanctuary Protocol',
     category: 'hospitality',
     description: 'Welcoming congregation, bulletin distribution, offering collection, and seating logistics.',
     leadName: 'Deacon Caleb Vance',
     leadPhone: '(555) 234-8901',
     callTimeMinutesBefore: 45, // Expected 07:15 AM for 08:00 AM service
-    colorTheme: 'amber',
-    accentHex: '#D97706',
+    colorTheme: 'blue',
+    accentHex: '#1D4ED8',
   },
   {
     id: 'choir',
+    churchId: 'church-koinonia',
     name: 'Praise & Worship Choir',
     category: 'worship',
     description: 'Vocalists, band musicians, pre-service acoustic soundchecks, and congregational praise leading.',
@@ -25,6 +245,7 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
   },
   {
     id: 'media',
+    churchId: 'church-koinonia',
     name: 'Media, Sound & Broadcast',
     category: 'technical',
     description: 'Sanctuary PA mixing, multi-cam live broadcast, projection slides, and lighting desk.',
@@ -36,6 +257,7 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
   },
   {
     id: 'childrens',
+    churchId: 'church-koinonia',
     name: "Children's Ministry & Teachers",
     category: 'teaching',
     description: 'Nursery care, Sunday School curriculum rooms, parent security check-in, and crafts.',
@@ -47,6 +269,7 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
   },
   {
     id: 'greeters',
+    churchId: 'church-koinonia',
     name: 'Hospitality & Welcome Desk',
     category: 'hospitality',
     description: 'Foyer greeting, first-time visitor packages, coffee communion fellowship setup.',
@@ -58,6 +281,7 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
   },
   {
     id: 'pastoral',
+    churchId: 'church-koinonia',
     name: 'Pastoral Care & Elders',
     category: 'pastoral',
     description: 'Pre-service prayer intercession, altar counseling, pastoral benedictions, and communion.',
@@ -69,6 +293,7 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
   },
   {
     id: 'youth',
+    churchId: 'church-koinonia',
     name: 'Youth & NextGen Leaders',
     category: 'youth',
     description: 'Teen service leads, icebreaker coordination, middle & high school breakout sessions.',
@@ -80,6 +305,7 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
   },
   {
     id: 'general',
+    churchId: 'church-koinonia',
     name: 'Sanctuary Congregation',
     category: 'congregation',
     description: 'General church members and families attending Sunday morning worship service.',
@@ -89,11 +315,49 @@ export const INITIAL_SERVICE_GROUPS: ServiceGroup[] = [
     colorTheme: 'slate',
     accentHex: '#475569',
   },
+  // Grace Harbor Fellowship groups
+  {
+    id: 'gh-ushers',
+    churchId: 'church-grace-harbor',
+    name: 'Harbor Ushers & Hospitality',
+    category: 'hospitality',
+    description: 'Entrance welcoming, seating coordination, and visitor packet support.',
+    leadName: 'Nathaniel Brooks',
+    leadPhone: '(555) 391-4429',
+    callTimeMinutesBefore: 40,
+    colorTheme: 'blue',
+    accentHex: '#1D4ED8',
+  },
+  {
+    id: 'gh-worship',
+    churchId: 'church-grace-harbor',
+    name: 'Harbor Worship Ensemble',
+    category: 'worship',
+    description: 'Morning worship choir, instrumentalists, and acoustic soundcheck team.',
+    leadName: 'Miriam Vance',
+    leadPhone: '(555) 391-4435',
+    callTimeMinutesBefore: 45,
+    colorTheme: 'indigo',
+    accentHex: '#4F46E5',
+  },
+  {
+    id: 'gh-general',
+    churchId: 'church-grace-harbor',
+    name: 'Grace Harbor Congregation',
+    category: 'congregation',
+    description: 'General congregation members and families.',
+    leadName: 'Congregational Care',
+    leadPhone: '(555) 391-4420',
+    callTimeMinutesBefore: 0,
+    colorTheme: 'slate',
+    accentHex: '#475569',
+  },
 ];
 
 export const INITIAL_SESSIONS: ServiceSession[] = [
   {
     id: 'session-2026-11-10-first',
+    churchId: 'church-koinonia',
     name: 'Sunday Morning First Service',
     date: '2026-11-10',
     startTime: '08:00',
@@ -103,6 +367,7 @@ export const INITIAL_SESSIONS: ServiceSession[] = [
   },
   {
     id: 'session-2026-11-10-second',
+    churchId: 'church-koinonia',
     name: 'Sunday Second Celebration Service',
     date: '2026-11-10',
     startTime: '10:30',
@@ -112,6 +377,7 @@ export const INITIAL_SESSIONS: ServiceSession[] = [
   },
   {
     id: 'session-2026-11-03',
+    churchId: 'church-koinonia',
     name: 'Sunday Celebration Service',
     date: '2026-11-03',
     startTime: '08:00',
@@ -121,6 +387,7 @@ export const INITIAL_SESSIONS: ServiceSession[] = [
   },
   {
     id: 'session-2026-10-27',
+    churchId: 'church-koinonia',
     name: 'Sunday Celebration Service',
     date: '2026-10-27',
     startTime: '08:00',
@@ -128,70 +395,97 @@ export const INITIAL_SESSIONS: ServiceSession[] = [
     location: 'Main Sanctuary',
     targetAttendance: 140,
   },
+  {
+    id: 'session-gh-2026-11-10',
+    churchId: 'church-grace-harbor',
+    name: 'Harbor Sunday Morning Worship',
+    date: '2026-11-10',
+    startTime: '08:00',
+    doorsOpenTime: '07:15',
+    location: 'Harbor Auditorium',
+    targetAttendance: 95,
+  },
 ];
 
 export const INITIAL_MEMBERS: ChurchMember[] = [
   // Ushers
-  { id: 'm-01', memberCode: 'KP-1001', fullName: 'Caleb Vance', phone: '(555) 234-8901', email: 'caleb.v@koinonia.org', groupId: 'ushers', roleInGroup: 'Leader', joinedDate: '2021-03-15', isActive: true },
-  { id: 'm-02', memberCode: 'KP-1002', fullName: 'Derrick Osei', phone: '(555) 234-8902', email: 'derrick.o@koinonia.org', groupId: 'ushers', roleInGroup: 'Volunteer', joinedDate: '2022-06-10', isActive: true },
-  { id: 'm-03', memberCode: 'KP-1003', fullName: 'Rebecca Sterling', phone: '(555) 234-8903', email: 'rebecca.s@koinonia.org', groupId: 'ushers', roleInGroup: 'Assistant', joinedDate: '2023-01-20', isActive: true },
-  { id: 'm-04', memberCode: 'KP-1004', fullName: 'Jonathan Pierce', phone: '(555) 234-8904', email: 'jpierce@gmail.com', groupId: 'ushers', roleInGroup: 'Member', joinedDate: '2024-04-12', isActive: true },
-  { id: 'm-05', memberCode: 'KP-1005', fullName: 'Priscilla Morales', phone: '(555) 234-8905', email: 'pmorales@koinonia.org', groupId: 'ushers', roleInGroup: 'Member', joinedDate: '2023-09-01', isActive: true },
+  { id: 'm-01', churchId: 'church-koinonia', memberCode: 'KP-1001', fullName: 'Caleb Vance', phone: '(555) 234-8901', email: 'caleb.v@koinonia.org', groupId: 'ushers', roleInGroup: 'Leader', joinedDate: '2021-03-15', isActive: true },
+  { id: 'm-02', churchId: 'church-koinonia', memberCode: 'KP-1002', fullName: 'Derrick Osei', phone: '(555) 234-8902', email: 'derrick.o@koinonia.org', groupId: 'ushers', roleInGroup: 'Volunteer', joinedDate: '2022-06-10', isActive: true },
+  { id: 'm-03', churchId: 'church-koinonia', memberCode: 'KP-1003', fullName: 'Rebecca Sterling', phone: '(555) 234-8903', email: 'rebecca.s@koinonia.org', groupId: 'ushers', roleInGroup: 'Assistant', joinedDate: '2023-01-20', isActive: true },
+  { id: 'm-04', churchId: 'church-koinonia', memberCode: 'KP-1004', fullName: 'Jonathan Pierce', phone: '(555) 234-8904', email: 'jpierce@gmail.com', groupId: 'ushers', roleInGroup: 'Member', joinedDate: '2024-04-12', isActive: true },
+  { id: 'm-05', churchId: 'church-koinonia', memberCode: 'KP-1005', fullName: 'Priscilla Morales', phone: '(555) 234-8905', email: 'pmorales@koinonia.org', groupId: 'ushers', roleInGroup: 'Member', joinedDate: '2023-09-01', isActive: true },
 
   // Choir / Worship
-  { id: 'm-06', memberCode: 'KP-1006', fullName: 'Naomi Adebayo', phone: '(555) 345-6789', email: 'naomi.a@koinonia.org', groupId: 'choir', roleInGroup: 'Leader', joinedDate: '2020-08-14', isActive: true },
-  { id: 'm-07', memberCode: 'KP-1007', fullName: 'David Kimani', phone: '(555) 345-6790', email: 'dkimani@soundworship.com', groupId: 'choir', roleInGroup: 'Assistant', joinedDate: '2021-11-05', isActive: true },
-  { id: 'm-08', memberCode: 'KP-1008', fullName: 'Rachel Zimmerman', phone: '(555) 345-6791', email: 'rzimmerman@gmail.com', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2022-03-18', isActive: true },
-  { id: 'm-09', memberCode: 'KP-1009', fullName: 'Solomon Mensah', phone: '(555) 345-6792', email: 'smensah@koinonia.org', groupId: 'choir', roleInGroup: 'Volunteer', joinedDate: '2023-07-22', isActive: true },
-  { id: 'm-10', memberCode: 'KP-1010', fullName: 'Esther Lawson', phone: '(555) 345-6793', email: 'elawson@koinonia.org', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2024-02-10', isActive: true },
-  { id: 'm-11', memberCode: 'KP-1011', fullName: 'Michael Chen', phone: '(555) 345-6794', email: 'mchen.music@gmail.com', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2023-10-15', isActive: true },
+  { id: 'm-06', churchId: 'church-koinonia', memberCode: 'KP-1006', fullName: 'Naomi Adebayo', phone: '(555) 345-6789', email: 'naomi.a@koinonia.org', groupId: 'choir', roleInGroup: 'Leader', joinedDate: '2020-08-14', isActive: true },
+  { id: 'm-07', churchId: 'church-koinonia', memberCode: 'KP-1007', fullName: 'David Kimani', phone: '(555) 345-6790', email: 'dkimani@soundworship.com', groupId: 'choir', roleInGroup: 'Assistant', joinedDate: '2021-11-05', isActive: true },
+  { id: 'm-08', churchId: 'church-koinonia', memberCode: 'KP-1008', fullName: 'Rachel Zimmerman', phone: '(555) 345-6791', email: 'rzimmerman@gmail.com', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2022-03-18', isActive: true },
+  { id: 'm-09', churchId: 'church-koinonia', memberCode: 'KP-1009', fullName: 'Solomon Mensah', phone: '(555) 345-6792', email: 'smensah@koinonia.org', groupId: 'choir', roleInGroup: 'Volunteer', joinedDate: '2023-07-22', isActive: true },
+  { id: 'm-10', churchId: 'church-koinonia', memberCode: 'KP-1010', fullName: 'Esther Lawson', phone: '(555) 345-6793', email: 'elawson@koinonia.org', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2024-02-10', isActive: true },
+  { id: 'm-11', churchId: 'church-koinonia', memberCode: 'KP-1011', fullName: 'Michael Chen', phone: '(555) 345-6794', email: 'mchen.music@gmail.com', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2023-10-15', isActive: true },
 
   // Media & Sound
-  { id: 'm-12', memberCode: 'KP-1012', fullName: 'Marcus Thorne', phone: '(555) 456-7890', email: 'marcus.t@koinonia.org', groupId: 'media', roleInGroup: 'Leader', joinedDate: '2021-01-10', isActive: true },
-  { id: 'm-13', memberCode: 'KP-1013', fullName: 'Bryan Foster', phone: '(555) 456-7891', email: 'bfoster.tech@gmail.com', groupId: 'media', roleInGroup: 'Assistant', joinedDate: '2022-09-04', isActive: true },
-  { id: 'm-14', memberCode: 'KP-1014', fullName: 'Chloe Henderson', phone: '(555) 456-7892', email: 'chloe.h@koinonia.org', groupId: 'media', roleInGroup: 'Volunteer', joinedDate: '2023-05-19', isActive: true },
-  { id: 'm-15', memberCode: 'KP-1015', fullName: 'Timothy Vance', phone: '(555) 456-7893', email: 'tvance@live.com', groupId: 'media', roleInGroup: 'Member', joinedDate: '2024-08-01', isActive: true },
+  { id: 'm-12', churchId: 'church-koinonia', memberCode: 'KP-1012', fullName: 'Marcus Thorne', phone: '(555) 456-7890', email: 'marcus.t@koinonia.org', groupId: 'media', roleInGroup: 'Leader', joinedDate: '2021-01-10', isActive: true },
+  { id: 'm-13', churchId: 'church-koinonia', memberCode: 'KP-1013', fullName: 'Bryan Foster', phone: '(555) 456-7891', email: 'bfoster.tech@gmail.com', groupId: 'media', roleInGroup: 'Assistant', joinedDate: '2022-09-04', isActive: true },
+  { id: 'm-14', churchId: 'church-koinonia', memberCode: 'KP-1014', fullName: 'Chloe Henderson', phone: '(555) 456-7892', email: 'chloe.h@koinonia.org', groupId: 'media', roleInGroup: 'Volunteer', joinedDate: '2023-05-19', isActive: true },
+  { id: 'm-15', churchId: 'church-koinonia', memberCode: 'KP-1015', fullName: 'Timothy Vance', phone: '(555) 456-7893', email: 'tvance@live.com', groupId: 'media', roleInGroup: 'Member', joinedDate: '2024-08-01', isActive: true },
 
   // Children's Ministry
-  { id: 'm-16', memberCode: 'KP-1016', fullName: 'Hannah Montgomery', phone: '(555) 567-8901', email: 'hannah.m@koinonia.org', groupId: 'childrens', roleInGroup: 'Leader', joinedDate: '2020-04-12', isActive: true },
-  { id: 'm-17', memberCode: 'KP-1017', fullName: 'Sarah Jenkins', phone: '(555) 567-8902', email: 'sjenkins@gmail.com', groupId: 'childrens', roleInGroup: 'Volunteer', joinedDate: '2022-02-14', isActive: true },
-  { id: 'm-18', memberCode: 'KP-1018', fullName: 'Joshua Taylor', phone: '(555) 567-8903', email: 'jtaylor@koinonia.org', groupId: 'childrens', roleInGroup: 'Member', joinedDate: '2023-08-30', isActive: true },
-  { id: 'm-19', memberCode: 'KP-1019', fullName: 'Maria Santos', phone: '(555) 567-8904', email: 'msantos@gmail.com', groupId: 'childrens', roleInGroup: 'Assistant', joinedDate: '2024-01-11', isActive: true },
+  { id: 'm-16', churchId: 'church-koinonia', memberCode: 'KP-1016', fullName: 'Hannah Montgomery', phone: '(555) 567-8901', email: 'hannah.m@koinonia.org', groupId: 'childrens', roleInGroup: 'Leader', joinedDate: '2020-04-12', isActive: true },
+  { id: 'm-17', churchId: 'church-koinonia', memberCode: 'KP-1017', fullName: 'Sarah Jenkins', phone: '(555) 567-8902', email: 'sjenkins@gmail.com', groupId: 'childrens', roleInGroup: 'Volunteer', joinedDate: '2022-02-14', isActive: true },
+  { id: 'm-18', churchId: 'church-koinonia', memberCode: 'KP-1018', fullName: 'Joshua Taylor', phone: '(555) 567-8903', email: 'jtaylor@koinonia.org', groupId: 'childrens', roleInGroup: 'Member', joinedDate: '2023-08-30', isActive: true },
+  { id: 'm-19', churchId: 'church-koinonia', memberCode: 'KP-1019', fullName: 'Maria Santos', phone: '(555) 567-8904', email: 'msantos@gmail.com', groupId: 'childrens', roleInGroup: 'Assistant', joinedDate: '2024-01-11', isActive: true },
 
   // Hospitality & Greeters
-  { id: 'm-20', memberCode: 'KP-1020', fullName: 'Grace Njoroge', phone: '(555) 678-9012', email: 'grace.n@koinonia.org', groupId: 'greeters', roleInGroup: 'Leader', joinedDate: '2021-05-19', isActive: true },
-  { id: 'm-21', memberCode: 'KP-1021', fullName: 'Linda Washington', phone: '(555) 678-9013', email: 'lwash@gmail.com', groupId: 'greeters', roleInGroup: 'Volunteer', joinedDate: '2022-11-20', isActive: true },
-  { id: 'm-22', memberCode: 'KP-1022', fullName: 'Robert DeLuca', phone: '(555) 678-9014', email: 'rdeluca@koinonia.org', groupId: 'greeters', roleInGroup: 'Member', joinedDate: '2023-06-08', isActive: true },
-  { id: 'm-23', memberCode: 'KP-1023', fullName: 'Abigail Clark', phone: '(555) 678-9015', email: 'aclark@gmail.com', groupId: 'greeters', roleInGroup: 'Member', joinedDate: '2024-03-25', isActive: true },
+  { id: 'm-20', churchId: 'church-koinonia', memberCode: 'KP-1020', fullName: 'Grace Njoroge', phone: '(555) 678-9012', email: 'grace.n@koinonia.org', groupId: 'greeters', roleInGroup: 'Leader', joinedDate: '2021-05-19', isActive: true },
+  { id: 'm-21', churchId: 'church-koinonia', memberCode: 'KP-1021', fullName: 'Linda Washington', phone: '(555) 678-9013', email: 'lwash@gmail.com', groupId: 'greeters', roleInGroup: 'Volunteer', joinedDate: '2022-11-20', isActive: true },
+  { id: 'm-22', churchId: 'church-koinonia', memberCode: 'KP-1022', fullName: 'Robert DeLuca', phone: '(555) 678-9014', email: 'rdeluca@koinonia.org', groupId: 'greeters', roleInGroup: 'Member', joinedDate: '2023-06-08', isActive: true },
+  { id: 'm-23', churchId: 'church-koinonia', memberCode: 'KP-1023', fullName: 'Abigail Clark', phone: '(555) 678-9015', email: 'aclark@gmail.com', groupId: 'greeters', roleInGroup: 'Member', joinedDate: '2024-03-25', isActive: true },
 
   // Pastoral Care & Elders
-  { id: 'm-24', memberCode: 'KP-1024', fullName: 'Pastor Samuel Evans', phone: '(555) 789-0123', email: 'pastor.samuel@koinonia.org', groupId: 'pastoral', roleInGroup: 'Pastor', joinedDate: '2019-01-01', isActive: true },
-  { id: 'm-25', memberCode: 'KP-1025', fullName: 'Elder Matthew Adeyemi', phone: '(555) 789-0124', email: 'elder.adeyemi@koinonia.org', groupId: 'pastoral', roleInGroup: 'Leader', joinedDate: '2019-06-15', isActive: true },
-  { id: 'm-26', memberCode: 'KP-1026', fullName: 'Pastor Deborah Miller', phone: '(555) 789-0125', email: 'deborah.m@koinonia.org', groupId: 'pastoral', roleInGroup: 'Pastor', joinedDate: '2020-09-01', isActive: true },
-  { id: 'm-27', memberCode: 'KP-1027', fullName: 'Elder Joseph Ramirez', phone: '(555) 789-0126', email: 'jramirez@koinonia.org', groupId: 'pastoral', roleInGroup: 'Assistant', joinedDate: '2021-12-10', isActive: true },
+  { id: 'm-24', churchId: 'church-koinonia', memberCode: 'KP-1024', fullName: 'Pastor Samuel Evans', phone: '(555) 789-0123', email: 'pastor.samuel@koinonia.org', groupId: 'pastoral', roleInGroup: 'Pastor', joinedDate: '2019-01-01', isActive: true },
+  { id: 'm-25', churchId: 'church-koinonia', memberCode: 'KP-1025', fullName: 'Elder Matthew Adeyemi', phone: '(555) 789-0124', email: 'elder.adeyemi@koinonia.org', groupId: 'pastoral', roleInGroup: 'Leader', joinedDate: '2019-06-15', isActive: true },
+  { id: 'm-26', churchId: 'church-koinonia', memberCode: 'KP-1026', fullName: 'Pastor Deborah Miller', phone: '(555) 789-0125', email: 'deborah.m@koinonia.org', groupId: 'pastoral', roleInGroup: 'Pastor', joinedDate: '2020-09-01', isActive: true },
+  { id: 'm-27', churchId: 'church-koinonia', memberCode: 'KP-1027', fullName: 'Elder Joseph Ramirez', phone: '(555) 789-0126', email: 'jramirez@koinonia.org', groupId: 'pastoral', roleInGroup: 'Assistant', joinedDate: '2021-12-10', isActive: true },
 
   // Youth & Student Fellowship
-  { id: 'm-28', memberCode: 'KP-1028', fullName: 'Elijah Brooks', phone: '(555) 890-1234', email: 'elijah.b@koinonia.org', groupId: 'youth', roleInGroup: 'Leader', joinedDate: '2022-04-10', isActive: true },
-  { id: 'm-29', memberCode: 'KP-1029', fullName: 'Chloe Brooks', phone: '(555) 890-1235', email: 'chloe.b@koinonia.org', groupId: 'youth', roleInGroup: 'Leader', joinedDate: '2022-04-10', isActive: true },
-  { id: 'm-30', memberCode: 'KP-1030', fullName: 'Daniel Okafor', phone: '(555) 890-1236', email: 'dokafor@gmail.com', groupId: 'youth', roleInGroup: 'Member', joinedDate: '2023-03-02', isActive: true },
-  { id: 'm-31', memberCode: 'KP-1031', fullName: 'Zoe Martinez', phone: '(555) 890-1237', email: 'zoe.m@koinonia.org', groupId: 'youth', roleInGroup: 'Volunteer', joinedDate: '2024-05-18', isActive: true },
+  { id: 'm-28', churchId: 'church-koinonia', memberCode: 'KP-1028', fullName: 'Elijah Brooks', phone: '(555) 890-1234', email: 'elijah.b@koinonia.org', groupId: 'youth', roleInGroup: 'Leader', joinedDate: '2022-04-10', isActive: true },
+  { id: 'm-29', churchId: 'church-koinonia', memberCode: 'KP-1029', fullName: 'Chloe Brooks', phone: '(555) 890-1235', email: 'chloe.b@koinonia.org', groupId: 'youth', roleInGroup: 'Leader', joinedDate: '2022-04-10', isActive: true },
+  { id: 'm-30', churchId: 'church-koinonia', memberCode: 'KP-1030', fullName: 'Daniel Okafor', phone: '(555) 890-1236', email: 'dokafor@gmail.com', groupId: 'youth', roleInGroup: 'Member', joinedDate: '2023-03-02', isActive: true },
+  { id: 'm-31', churchId: 'church-koinonia', memberCode: 'KP-1031', fullName: 'Zoe Martinez', phone: '(555) 890-1237', email: 'zoe.m@koinonia.org', groupId: 'youth', roleInGroup: 'Volunteer', joinedDate: '2024-05-18', isActive: true },
 
   // Congregation / Families
-  { id: 'm-32', memberCode: 'KP-1032', fullName: 'Arthur Pendelton', phone: '(555) 901-2345', email: 'arthur.p@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2020-02-11', isActive: true },
-  { id: 'm-33', memberCode: 'KP-1033', fullName: 'Beatrice Pendelton', phone: '(555) 901-2346', email: 'beatrice.p@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2020-02-11', isActive: true },
-  { id: 'm-34', memberCode: 'KP-1034', fullName: 'Emmanuel Nwosu', phone: '(555) 901-2347', email: 'enwosu@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2022-08-15', isActive: true },
-  { id: 'm-35', memberCode: 'KP-1035', fullName: 'Grace Nwosu', phone: '(555) 901-2348', email: 'gnwosu@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2022-08-15', isActive: true },
-  { id: 'm-36', memberCode: 'KP-1036', fullName: 'Lucas Bennett', phone: '(555) 901-2349', email: 'lbennett@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2023-11-09', isActive: true },
-  { id: 'm-37', memberCode: 'KP-1037', fullName: 'Sophia Bennett', phone: '(555) 901-2350', email: 'sbennett@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2023-11-09', isActive: true },
-  { id: 'm-38', memberCode: 'KP-1038', fullName: 'Kofi Mensah', phone: '(555) 901-2351', email: 'kmensah@yahoo.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2024-07-04', isActive: true },
+  { id: 'm-32', churchId: 'church-koinonia', memberCode: 'KP-1032', fullName: 'Arthur Pendelton', phone: '(555) 901-2345', email: 'arthur.p@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2020-02-11', isActive: true },
+  { id: 'm-33', churchId: 'church-koinonia', memberCode: 'KP-1033', fullName: 'Beatrice Pendelton', phone: '(555) 901-2346', email: 'beatrice.p@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2020-02-11', isActive: true },
+  { id: 'm-34', churchId: 'church-koinonia', memberCode: 'KP-1034', fullName: 'Emmanuel Nwosu', phone: '(555) 901-2347', email: 'enwosu@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2022-08-15', isActive: true },
+  { id: 'm-35', churchId: 'church-koinonia', memberCode: 'KP-1035', fullName: 'Grace Nwosu', phone: '(555) 901-2348', email: 'gnwosu@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2022-08-15', isActive: true },
+  { id: 'm-36', churchId: 'church-koinonia', memberCode: 'KP-1036', fullName: 'Lucas Bennett', phone: '(555) 901-2349', email: 'lbennett@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2023-11-09', isActive: true },
+  { id: 'm-37', churchId: 'church-koinonia', memberCode: 'KP-1037', fullName: 'Sophia Bennett', phone: '(555) 901-2350', email: 'sbennett@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2023-11-09', isActive: true },
+  { id: 'm-38', churchId: 'church-koinonia', memberCode: 'KP-1038', fullName: 'Kofi Mensah', phone: '(555) 901-2351', email: 'kmensah@yahoo.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2024-07-04', isActive: true },
+
+  // Grace Harbor Fellowship Members
+  { id: 'gh-m-01', churchId: 'church-grace-harbor', memberCode: 'GH-2001', fullName: 'Nathaniel Brooks', phone: '(555) 391-4429', email: 'nathaniel@graceharbor.org', groupId: 'gh-ushers', roleInGroup: 'Leader', joinedDate: '2023-02-01', isActive: true },
+  { id: 'gh-m-02', churchId: 'church-grace-harbor', memberCode: 'GH-2002', fullName: 'Miriam Vance', phone: '(555) 391-4435', email: 'miriam@graceharbor.org', groupId: 'gh-worship', roleInGroup: 'Leader', joinedDate: '2023-03-14', isActive: true },
+  { id: 'gh-m-03', churchId: 'church-grace-harbor', memberCode: 'GH-2003', fullName: 'Isaac Boateng', phone: '(555) 391-4440', email: 'isaac.b@graceharbor.org', groupId: 'gh-worship', roleInGroup: 'Member', joinedDate: '2024-01-19', isActive: true },
+  { id: 'gh-m-04', churchId: 'church-grace-harbor', memberCode: 'GH-2004', fullName: 'Claire Bennett', phone: '(555) 391-4448', email: 'claire.b@graceharbor.org', groupId: 'gh-general', roleInGroup: 'Member', joinedDate: '2024-06-11', isActive: true },
+  { id: 'gh-m-05', churchId: 'church-grace-harbor', memberCode: 'GH-2005', fullName: 'Peter Lawson', phone: '(555) 391-4452', email: 'plawson@graceharbor.org', groupId: 'gh-general', roleInGroup: 'Member', joinedDate: '2025-01-05', isActive: true },
 ];
 
-// Helper to calculate punctuality status based on call time
+export function formatTime12h(time24: string): string {
+  if (!time24 || !time24.includes(':')) return time24 || '';
+  const [hStr, mStr] = time24.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return time24;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const displayHour = h % 12 === 0 ? 12 : h % 12;
+  return `${String(displayHour).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
 export function calculatePunctuality(
-  checkInDate: string,
+  _checkInDate: string,
   checkInTimeStr: string, // "HH:MM"
   serviceStartTimeStr: string, // "08:00"
-  callTimeMinutesBefore: number // e.g. 45 min
+  callTimeMinutesBefore: number
 ): { status: 'early' | 'on-time' | 'late-mild' | 'late-severe'; diffMinutes: number } {
   const [sH, sM] = serviceStartTimeStr.split(':').map(Number);
   const [cH, cM] = checkInTimeStr.split(':').map(Number);
@@ -201,10 +495,6 @@ export function calculatePunctuality(
   const actualCheckInMinutes = cH * 60 + cM;
 
   const diffMinutes = actualCheckInMinutes - targetCallMinutes;
-  // diffMinutes <= -10: early
-  // diffMinutes between -10 and +10: on-time
-  // diffMinutes between 11 and 25: late-mild
-  // diffMinutes > 25: late-severe
 
   if (diffMinutes < -10) {
     return { status: 'early', diffMinutes };
@@ -217,11 +507,10 @@ export function calculatePunctuality(
   }
 }
 
-// Initial records for Today's Sunday Service (2026-11-10, 08:00 AM start)
 export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
-  // Ushers (Call time: 07:15 AM)
   {
     id: 'att-101',
+    churchId: 'church-koinonia',
     memberId: 'm-01',
     memberName: 'Caleb Vance',
     memberCode: 'KP-1001',
@@ -238,6 +527,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-102',
+    churchId: 'church-koinonia',
     memberId: 'm-02',
     memberName: 'Derrick Osei',
     memberCode: 'KP-1002',
@@ -253,6 +543,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-103',
+    churchId: 'church-koinonia',
     memberId: 'm-03',
     memberName: 'Rebecca Sterling',
     memberCode: 'KP-1003',
@@ -268,6 +559,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-104',
+    churchId: 'church-koinonia',
     memberId: 'm-04',
     memberName: 'Jonathan Pierce',
     memberCode: 'KP-1004',
@@ -282,10 +574,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     checkInMethod: 'Self Kiosk',
     notes: 'Encountered traffic delay on Highway 4',
   },
-
-  // Media Team (Call time: 07:15 AM)
   {
     id: 'att-105',
+    churchId: 'church-koinonia',
     memberId: 'm-12',
     memberName: 'Marcus Thorne',
     memberCode: 'KP-1012',
@@ -302,6 +593,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-106',
+    churchId: 'church-koinonia',
     memberId: 'm-13',
     memberName: 'Bryan Foster',
     memberCode: 'KP-1013',
@@ -317,6 +609,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-107',
+    churchId: 'church-koinonia',
     memberId: 'm-14',
     memberName: 'Chloe Henderson',
     memberCode: 'KP-1014',
@@ -330,10 +623,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     punctualityStatus: 'on-time',
     checkInMethod: 'Usher Station',
   },
-
-  // Choir / Worship Team (Call time: 07:20 AM)
   {
     id: 'att-108',
+    churchId: 'church-koinonia',
     memberId: 'm-06',
     memberName: 'Naomi Adebayo',
     memberCode: 'KP-1006',
@@ -350,6 +642,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-109',
+    churchId: 'church-koinonia',
     memberId: 'm-07',
     memberName: 'David Kimani',
     memberCode: 'KP-1007',
@@ -365,6 +658,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-110',
+    churchId: 'church-koinonia',
     memberId: 'm-08',
     memberName: 'Rachel Zimmerman',
     memberCode: 'KP-1008',
@@ -380,6 +674,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-111',
+    churchId: 'church-koinonia',
     memberId: 'm-09',
     memberName: 'Solomon Mensah',
     memberCode: 'KP-1009',
@@ -395,6 +690,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-112',
+    churchId: 'church-koinonia',
     memberId: 'm-10',
     memberName: 'Esther Lawson',
     memberCode: 'KP-1010',
@@ -408,10 +704,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     punctualityStatus: 'on-time',
     checkInMethod: 'Usher Station',
   },
-
-  // Children's Ministry (Call time: 07:30 AM)
   {
     id: 'att-113',
+    churchId: 'church-koinonia',
     memberId: 'm-16',
     memberName: 'Hannah Montgomery',
     memberCode: 'KP-1016',
@@ -428,6 +723,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-114',
+    churchId: 'church-koinonia',
     memberId: 'm-17',
     memberName: 'Sarah Jenkins',
     memberCode: 'KP-1017',
@@ -443,6 +739,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-115',
+    churchId: 'church-koinonia',
     memberId: 'm-18',
     memberName: 'Joshua Taylor',
     memberCode: 'KP-1018',
@@ -456,10 +753,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     punctualityStatus: 'on-time',
     checkInMethod: 'Self Kiosk',
   },
-
-  // Hospitality & Greeters (Call time: 07:25 AM)
   {
     id: 'att-116',
+    churchId: 'church-koinonia',
     memberId: 'm-20',
     memberName: 'Grace Njoroge',
     memberCode: 'KP-1020',
@@ -476,6 +772,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-117',
+    churchId: 'church-koinonia',
     memberId: 'm-21',
     memberName: 'Linda Washington',
     memberCode: 'KP-1021',
@@ -491,6 +788,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-118',
+    churchId: 'church-koinonia',
     memberId: 'm-22',
     memberName: 'Robert DeLuca',
     memberCode: 'KP-1022',
@@ -504,10 +802,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     punctualityStatus: 'late-mild',
     checkInMethod: 'Self Kiosk',
   },
-
-  // Pastoral Care & Elders (Call time: 07:30 AM)
   {
     id: 'att-119',
+    churchId: 'church-koinonia',
     memberId: 'm-24',
     memberName: 'Pastor Samuel Evans',
     memberCode: 'KP-1024',
@@ -524,6 +821,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-120',
+    churchId: 'church-koinonia',
     memberId: 'm-25',
     memberName: 'Elder Matthew Adeyemi',
     memberCode: 'KP-1025',
@@ -539,6 +837,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-121',
+    churchId: 'church-koinonia',
     memberId: 'm-26',
     memberName: 'Pastor Deborah Miller',
     memberCode: 'KP-1026',
@@ -552,10 +851,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     punctualityStatus: 'on-time',
     checkInMethod: 'Usher Station',
   },
-
-  // Youth Leaders (Call time: 07:40 AM)
   {
     id: 'att-122',
+    churchId: 'church-koinonia',
     memberId: 'm-28',
     memberName: 'Elijah Brooks',
     memberCode: 'KP-1028',
@@ -571,6 +869,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-123',
+    churchId: 'church-koinonia',
     memberId: 'm-29',
     memberName: 'Chloe Brooks',
     memberCode: 'KP-1029',
@@ -586,6 +885,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-124',
+    churchId: 'church-koinonia',
     memberId: 'm-30',
     memberName: 'Daniel Okafor',
     memberCode: 'KP-1030',
@@ -599,10 +899,9 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     punctualityStatus: 'late-mild',
     checkInMethod: 'Self Kiosk',
   },
-
-  // General Congregation (Call time: 08:00 AM)
   {
     id: 'att-125',
+    churchId: 'church-koinonia',
     memberId: 'm-32',
     memberName: 'Arthur Pendelton',
     memberCode: 'KP-1032',
@@ -618,6 +917,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-126',
+    churchId: 'church-koinonia',
     memberId: 'm-33',
     memberName: 'Beatrice Pendelton',
     memberCode: 'KP-1033',
@@ -633,6 +933,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-127',
+    churchId: 'church-koinonia',
     memberId: 'm-34',
     memberName: 'Emmanuel Nwosu',
     memberCode: 'KP-1034',
@@ -648,6 +949,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-128',
+    churchId: 'church-koinonia',
     memberId: 'm-35',
     memberName: 'Grace Nwosu',
     memberCode: 'KP-1035',
@@ -663,6 +965,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-129',
+    churchId: 'church-koinonia',
     memberId: 'm-36',
     memberName: 'Lucas Bennett',
     memberCode: 'KP-1036',
@@ -679,6 +982,7 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
   },
   {
     id: 'att-130',
+    churchId: 'church-koinonia',
     memberId: 'm-38',
     memberName: 'Kofi Mensah',
     memberCode: 'KP-1038',
@@ -693,9 +997,58 @@ export const INITIAL_TODAY_RECORDS: AttendanceRecord[] = [
     checkInMethod: 'Self Kiosk',
     notes: 'Arrived during pastoral announcements',
   },
+
+  // Grace Harbor Fellowship records
+  {
+    id: 'att-gh-101',
+    churchId: 'church-grace-harbor',
+    memberId: 'gh-m-01',
+    memberName: 'Nathaniel Brooks',
+    memberCode: 'GH-2001',
+    groupId: 'gh-ushers',
+    groupName: 'Harbor Ushers & Hospitality',
+    sessionId: 'session-gh-2026-11-10',
+    date: '2026-11-10',
+    checkInTimestamp: '2026-11-10T07:12:00',
+    checkInTimeFormatted: '07:12 AM',
+    arrivalDifferenceMinutes: -8,
+    punctualityStatus: 'on-time',
+    checkInMethod: 'Attendance Officer',
+  },
+  {
+    id: 'att-gh-102',
+    churchId: 'church-grace-harbor',
+    memberId: 'gh-m-02',
+    memberName: 'Miriam Vance',
+    memberCode: 'GH-2002',
+    groupId: 'gh-worship',
+    groupName: 'Harbor Worship Ensemble',
+    sessionId: 'session-gh-2026-11-10',
+    date: '2026-11-10',
+    checkInTimestamp: '2026-11-10T07:05:00',
+    checkInTimeFormatted: '07:05 AM',
+    arrivalDifferenceMinutes: -10,
+    punctualityStatus: 'early',
+    checkInMethod: 'Attendance Officer',
+  },
+  {
+    id: 'att-gh-103',
+    churchId: 'church-grace-harbor',
+    memberId: 'gh-m-04',
+    memberName: 'Claire Bennett',
+    memberCode: 'GH-2004',
+    groupId: 'gh-general',
+    groupName: 'Grace Harbor Congregation',
+    sessionId: 'session-gh-2026-11-10',
+    date: '2026-11-10',
+    checkInTimestamp: '2026-11-10T07:55:00',
+    checkInTimeFormatted: '07:55 AM',
+    arrivalDifferenceMinutes: -5,
+    punctualityStatus: 'on-time',
+    checkInMethod: 'Self Kiosk',
+  },
 ];
 
-// Historical trends across the last 5 Sundays
 export const HISTORICAL_SUNDAYS: HistoricalSundaySummary[] = [
   {
     date: '2026-10-12',
@@ -799,74 +1152,9 @@ export const HISTORICAL_SUNDAYS: HistoricalSundaySummary[] = [
   },
 ];
 
-// Pre-configured simulated users for role system
-export const DEFAULT_USERS = [
-  {
-    id: 'user-admin-1',
-    name: 'Pastor Samuel Evans',
-    role: 'admin' as const,
-    email: 'pastor.samuel@koinonia.org',
-    title: 'Senior Pastor & Administrator',
-    memberId: 'm-24',
-  },
-  {
-    id: 'user-admin-2',
-    name: 'Elder Matthew Adeyemi',
-    role: 'admin' as const,
-    email: 'elder.adeyemi@koinonia.org',
-    title: 'Executive Pastor / Operations',
-    memberId: 'm-25',
-  },
-  {
-    id: 'user-leader-choir',
-    name: 'Sister Naomi Adebayo',
-    role: 'leader' as const,
-    assignedGroupId: 'choir',
-    email: 'naomi.a@koinonia.org',
-    title: 'Worship Team & Choir Director',
-    memberId: 'm-06',
-  },
-  {
-    id: 'user-leader-ushers',
-    name: 'Deacon Caleb Vance',
-    role: 'leader' as const,
-    assignedGroupId: 'ushers',
-    email: 'caleb.v@koinonia.org',
-    title: 'Head of Ushering & Protocol',
-    memberId: 'm-01',
-  },
-  {
-    id: 'user-leader-media',
-    name: 'Marcus Thorne',
-    role: 'leader' as const,
-    assignedGroupId: 'media',
-    email: 'marcus.t@koinonia.org',
-    title: 'Media & Production Lead',
-    memberId: 'm-12',
-  },
-  {
-    id: 'user-member-1',
-    name: 'Arthur Pendelton',
-    role: 'member' as const,
-    email: 'arthur.p@gmail.com',
-    title: 'Congregation Member',
-    memberId: 'm-32',
-  },
-  {
-    id: 'user-member-2',
-    name: 'Rachel Zimmerman',
-    role: 'member' as const,
-    email: 'rzimmerman@gmail.com',
-    title: 'Choir Vocalist / Member',
-    memberId: 'm-08',
-  },
-];
-
-// Multi-week historical attendance records generator (for deep 4w, 8w, 12w customizable analytics)
 export function getInitialAttendanceRecords(): AttendanceRecord[] {
   const records: AttendanceRecord[] = [...INITIAL_TODAY_RECORDS];
 
-  // Past Sunday dates for history
   const pastSundays = [
     { date: '2026-11-09', sessionId: 'session-2026-11-09' },
     { date: '2026-11-02', sessionId: 'session-2026-11-02' },
@@ -880,16 +1168,13 @@ export function getInitialAttendanceRecords(): AttendanceRecord[] {
 
   pastSundays.forEach((ps, weekIndex) => {
     INITIAL_MEMBERS.forEach((member, memberIndex) => {
-      // Deterministic attendance rate based on member index and week to simulate realistic variety
-      // Some members are 100% faithful, others have occasional absences, a couple are irregular
       const attendanceSeed = (memberIndex * 7 + weekIndex * 13) % 100;
       let shouldAttend = true;
 
-      // Leaders attend 95% of the time, regular members 80%, a couple at 40-50%
       if (member.roleInGroup === 'Leader' || member.roleInGroup === 'Pastor') {
         shouldAttend = attendanceSeed > 5;
       } else if (member.id === 'm-38' || member.id === 'm-23') {
-        shouldAttend = attendanceSeed > 50; // irregular members
+        shouldAttend = attendanceSeed > 50;
       } else {
         shouldAttend = attendanceSeed > 18;
       }
@@ -901,8 +1186,6 @@ export function getInitialAttendanceRecords(): AttendanceRecord[] {
 
       // Target duty time in minutes from midnight (08:00 is 480 minutes)
       const targetMins = 480 - callTime;
-
-      // Arrival variation (-15 to +20 mins)
       const variation = ((memberIndex * 11 + weekIndex * 17) % 36) - 15;
       const actualMins = targetMins + variation;
 
@@ -920,6 +1203,7 @@ export function getInitialAttendanceRecords(): AttendanceRecord[] {
 
       records.push({
         id: `att-hist-${ps.date}-${member.id}`,
+        churchId: member.churchId,
         memberId: member.id,
         memberName: member.fullName,
         memberCode: member.memberCode,
@@ -938,4 +1222,3 @@ export function getInitialAttendanceRecords(): AttendanceRecord[] {
 
   return records;
 }
-
