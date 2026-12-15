@@ -55,6 +55,7 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
       const q = memberSearch.toLowerCase();
       return (
         m.member.fullName.toLowerCase().includes(q) ||
+        (m.member.preferredName || '').toLowerCase().includes(q) ||
         m.member.memberCode.toLowerCase().includes(q) ||
         m.groupName.toLowerCase().includes(q)
       );

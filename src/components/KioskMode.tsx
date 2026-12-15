@@ -78,8 +78,9 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
       .filter(
         m =>
           m.fullName.toLowerCase().includes(q) ||
+          (m.preferredName || '').toLowerCase().includes(q) ||
           m.memberCode.toLowerCase().includes(q) ||
-          m.phone.includes(q)
+          (m.phone || '').toLowerCase().includes(q)
       )
       .slice(0, 6);
   }, [members, searchQuery]);

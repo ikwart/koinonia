@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useChurch } from '../context/ChurchContext';
-import { X, UserPlus } from 'lucide-react';
+import { X, UserPlus, AlertCircle, Loader2 } from 'lucide-react';
+import { ChurchMember } from '../types/church';
 
 interface AddMemberModalProps {
   isOpen: boolean;
@@ -8,51 +9,86 @@ interface AddMemberModalProps {
 }
 
 export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose }) => {
-  const { serviceGroups, addMember, checkInMember } = useChurch();
+  const { serviceGroups, addMember, checkInMember, isChurchAdmin, isSuperAdmin } = useChurch();
+
+  const canManageMembers = isChurchAdmin || isSuperAdmin;
 
   const [fullName, setFullName] = useState('');
-  const [groupId, setGroupId] = useState(serviceGroups[0]?.id || '');
-  const [roleInGroup, setRoleInGroup] = useState<'Member' | 'Leader' | 'Assistant' | 'Volunteer' | 'Pastor'>('Member');
+  const [preferredName, setPreferredName] = useState('');
+  const [groupId, setGroupId] = useState('');
+  const [roleInGroup, setRoleInGroup] = useState<ChurchMember['roleInGroup']>('Member');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [notes, setNotes] = useState('');
   const [autoCheckIn, setAutoCheckIn] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (serviceGroups.length > 0 && !serviceGroups.some(g => g.id === groupId)) {
-      setGroupId(serviceGroups[0].id);
+    if (isOpen) {
+      setErrorMsg(null);
+      if (serviceGroups.length > 0 && groupId && !serviceGroups.some(g => g.id === groupId)) {
+        setGroupId('');
+      }
     }
-  }, [serviceGroups, groupId]);
+  }, [isOpen, serviceGroups, groupId]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !canManageMembers) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim()) return;
-
-    const newMember = addMember({
-      fullName: fullName.trim(),
-      groupId: groupId || serviceGroups[0]?.id || 'general',
-      roleInGroup,
-      phone: phone.trim() || '(555) 000-0000',
-      email: email.trim() || `${fullName.toLowerCase().replace(/\s+/g, '.')}@church.org`,
-    });
-
-    if (autoCheckIn) {
-      checkInMember(newMember.id, {
-        method: 'Usher Station',
-        notes: 'First-time registration & check-in',
-      });
-    }
-
-    setFullName('');
-    setPhone('');
-    setEmail('');
+  const handleClose = () => {
+    if (isSubmitting) return;
+    setErrorMsg(null);
     onClose();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim() || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await addMember({
+        fullName: fullName.trim(),
+        preferredName: preferredName.trim() || undefined,
+        groupId: groupId.trim() ? groupId.trim() : null,
+        roleInGroup,
+        phone: phone.trim() || undefined,
+        email: email.trim() || undefined,
+        notes: notes.trim() || undefined,
+      });
+
+      if (!res.success || !res.member) {
+        setErrorMsg(res.message || 'Unable to register member.');
+        return;
+      }
+
+      if (autoCheckIn) {
+        checkInMember(res.member.id, {
+          method: 'Usher Station',
+          notes: 'First-time registration & check-in',
+          memberOverride: res.member,
+        });
+      }
+
+      setFullName('');
+      setPreferredName('');
+      setGroupId('');
+      setRoleInGroup('Member');
+      setPhone('');
+      setEmail('');
+      setNotes('');
+      setErrorMsg(null);
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-lg w-full shadow-2xl">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-lg w-full shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center">
@@ -63,45 +99,73 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
                 Register New Church Member
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Assign member to their Sunday service ministry group
+                A unique member code (KT-XXXXXX) will be generated automatically
               </p>
             </div>
           </div>
 
           <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-md"
+            type="button"
+            onClick={handleClose}
+            disabled={isSubmitting}
+            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-md disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {errorMsg && (
+          <div className="mt-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Full Name *
-            </label>
-            <input
-              type="text"
-              required
-              autoFocus
-              placeholder="e.g. Grace Victoria Campbell"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Full Name *
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                disabled={isSubmitting}
+                placeholder="e.g. Grace Victoria Campbell"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Preferred Name
+              </label>
+              <input
+                type="text"
+                disabled={isSubmitting}
+                placeholder="Optional nickname or preferred name"
+                value={preferredName}
+                onChange={(e) => setPreferredName(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Sunday Service Group *
+                Sunday Service Group
               </label>
               <select
                 value={groupId}
+                disabled={isSubmitting}
                 onChange={(e) => setGroupId(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
+                <option value="">General Congregation / Unassigned</option>
                 {serviceGroups.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}
@@ -116,7 +180,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
               </label>
               <select
                 value={roleInGroup}
-                onChange={(e) => setRoleInGroup(e.target.value as any)}
+                disabled={isSubmitting}
+                onChange={(e) => setRoleInGroup(e.target.value as ChurchMember['roleInGroup'])}
                 className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="Member">Member</option>
@@ -135,7 +200,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
               </label>
               <input
                 type="tel"
-                placeholder="(555) 123-4567"
+                disabled={isSubmitting}
+                placeholder="Optional phone number"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -148,7 +214,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
               </label>
               <input
                 type="email"
-                placeholder="grace@example.com"
+                disabled={isSubmitting}
+                placeholder="Optional email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -156,10 +223,25 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
             </div>
           </div>
 
-          <div className="pt-2">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Pastoral / Usher Notes
+            </label>
+            <textarea
+              rows={2}
+              disabled={isSubmitting}
+              placeholder="Optional notes (e.g. ministry interests, family details, accessibility needs)"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div className="pt-1">
             <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
+                disabled={isSubmitting}
                 checked={autoCheckIn}
                 onChange={(e) => setAutoCheckIn(e.target.checked)}
                 className="rounded text-blue-600 focus:ring-blue-600"
@@ -171,16 +253,25 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg"
+              onClick={handleClose}
+              disabled={isSubmitting}
+              className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm"
+              disabled={isSubmitting || !fullName.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-sm"
             >
-              Save &amp; Register
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <span>Save &amp; Register</span>
+              )}
             </button>
           </div>
         </form>

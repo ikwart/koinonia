@@ -129,15 +129,39 @@ export interface ChurchMember {
   churchId: string;
   memberCode: string;
   fullName: string;
-  preferredName?: string;
-  phone: string;
-  email: string;
-  groupId: string;
+  preferredName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  groupId: string | null;
   roleInGroup: 'Member' | 'Leader' | 'Assistant' | 'Volunteer' | 'Pastor';
   joinedDate: string;
-  avatarSeed?: string;
+  avatarSeed?: string | null;
   isActive: boolean;
+  notes?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateMemberInput {
+  fullName: string;
+  preferredName?: string;
+  phone?: string;
+  email?: string;
+  groupId?: string | null;
+  roleInGroup: ChurchMember['roleInGroup'];
   notes?: string;
+}
+
+export interface UpdateMemberInput {
+  id: string;
+  fullName?: string;
+  preferredName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  groupId?: string | null;
+  roleInGroup?: ChurchMember['roleInGroup'];
+  isActive?: boolean;
+  notes?: string | null;
 }
 
 export interface AttendanceRecord {

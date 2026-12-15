@@ -1207,7 +1207,7 @@ export function getInitialAttendanceRecords(): AttendanceRecord[] {
         memberId: member.id,
         memberName: member.fullName,
         memberCode: member.memberCode,
-        groupId: member.groupId,
+        groupId: member.groupId || 'general',
         groupName: group?.name || 'General Congregation',
         sessionId: ps.sessionId,
         date: ps.date,

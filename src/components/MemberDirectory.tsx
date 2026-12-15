@@ -6,7 +6,11 @@ import {
   Users,
   Mail,
   Phone,
-  Trash2,
+  UserX,
+  UserCheck,
+  AlertCircle,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { ChurchMember } from '../types/church';
 
@@ -23,7 +27,10 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
     members,
     serviceGroups,
     todayRecords,
-    deleteMember,
+    isMembersLoading,
+    membersError,
+    refreshMembers,
+    setMemberActiveStatus,
     isChurchAdmin,
     isSuperAdmin,
   } = useChurch();
@@ -33,26 +40,59 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [selectedRole, setSelectedRole] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [confirmToggleId, setConfirmToggleId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const checkedInIds = useMemo(() => {
     return new Set(todayRecords.map(r => r.memberId));
   }, [todayRecords]);
 
+  const activeCount = useMemo(() => members.filter(m => m.isActive).length, [members]);
+  const inactiveCount = members.length - activeCount;
+
   const filteredMembers = useMemo(() => {
     return members.filter(m => {
-      if (selectedGroup !== 'all' && m.groupId !== selectedGroup) return false;
+      if (statusFilter === 'active' && !m.isActive) return false;
+      if (statusFilter === 'inactive' && m.isActive) return false;
+      if (selectedGroup === 'unassigned' && m.groupId !== null) return false;
+      if (selectedGroup !== 'all' && selectedGroup !== 'unassigned' && m.groupId !== selectedGroup) {
+        return false;
+      }
       if (selectedRole !== 'all' && m.roleInGroup !== selectedRole) return false;
 
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       return (
         m.fullName.toLowerCase().includes(q) ||
+        (m.preferredName || '').toLowerCase().includes(q) ||
         m.memberCode.toLowerCase().includes(q) ||
-        m.phone.includes(q) ||
-        m.email.toLowerCase().includes(q)
+        (m.phone || '').toLowerCase().includes(q) ||
+        (m.email || '').toLowerCase().includes(q)
       );
     });
-  }, [members, selectedGroup, selectedRole, searchQuery]);
+  }, [members, statusFilter, selectedGroup, selectedRole, searchQuery]);
+
+  const handleToggleActiveStatus = async (member: ChurchMember) => {
+    if (!canModifyMembers || togglingId) return;
+    setTogglingId(member.id);
+    setActionFeedback(null);
+
+    try {
+      const res = await setMemberActiveStatus(member.id, !member.isActive);
+      setConfirmToggleId(null);
+      setActionFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message,
+      });
+    } finally {
+      setTogglingId(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -63,38 +103,84 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Church Roster</span>
               <span aria-hidden="true">·</span>
-              <span>{members.length} Total Church Members</span>
+              <span>
+                {activeCount} Active · {inactiveCount} Inactive ({members.length} Total)
+              </span>
             </div>
             <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
               Member Directory &amp; Service Group Assignments
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
               {canModifyMembers
-                ? 'Manage member profiles, department affiliations, and view individual arrival history.'
+                ? 'Manage member profiles, department affiliations, and active membership status.'
                 : 'View authorized church member details, group assignments, and attendance history.'}
             </p>
           </div>
 
-          {canModifyMembers && (
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={onOpenAddMember}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shadow-xs"
+              type="button"
+              onClick={() => void refreshMembers()}
+              disabled={isMembersLoading}
+              title="Refresh church members"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
             >
-              <UserPlus className="w-4 h-4" />
-              <span>Add Church Member</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isMembersLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
-          )}
+
+            {canModifyMembers && (
+              <button
+                onClick={onOpenAddMember}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shadow-xs"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Add Church Member</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {actionFeedback && (
+          <div
+            className={`mt-4 p-3 rounded-lg text-xs font-medium flex items-center justify-between gap-2 border ${
+              actionFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 border-rose-200 dark:border-rose-800'
+            }`}
+          >
+            <span>{actionFeedback.text}</span>
+            <button onClick={() => setActionFeedback(null)} className="hover:underline shrink-0">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {membersError && (
+          <div className="mt-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Failed to load members: {membersError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshMembers()}
+              className="font-semibold underline shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <div className="sm:col-span-6 relative">
+          <div className="sm:col-span-5 relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search member by name, ID code, phone, or email..."
+              placeholder="Search name, preferred name, KT code, phone, or email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -108,6 +194,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               <option value="all">All Service Groups</option>
+              <option value="unassigned">General Congregation (Unassigned)</option>
               {serviceGroups.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
@@ -116,18 +203,30 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             </select>
           </div>
 
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <option value="all">All Ministry Roles</option>
+              <option value="all">All Roles</option>
               <option value="Leader">Leader</option>
               <option value="Assistant">Assistant</option>
               <option value="Volunteer">Volunteer</option>
               <option value="Pastor">Pastor</option>
               <option value="Member">Member</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              <option value="all">All Statuses</option>
+              <option value="active">Active Only</option>
+              <option value="inactive">Inactive Only</option>
             </select>
           </div>
         </div>
@@ -140,98 +239,204 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
         </div>
       </div>
 
-      {/* Members Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredMembers.map((member) => {
-          const group = serviceGroups.find(g => g.id === member.groupId);
-          const isPresent = checkedInIds.has(member.id);
-
-          return (
-            <div
-              key={member.id}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-slate-700 transition-all flex flex-col justify-between"
+      {/* Loading / Empty / Members Grid */}
+      {isMembersLoading && members.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500 dark:text-slate-400 flex flex-col items-center gap-2">
+          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          <span>Loading church member directory...</span>
+        </div>
+      ) : filteredMembers.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center space-y-2">
+          <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            {members.length === 0 ? 'No church members registered yet' : 'No matching members found'}
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            {members.length === 0
+              ? canModifyMembers
+                ? 'Register your first church member to generate their member code and begin tracking attendance.'
+                : 'Your church administrator has not added any members yet.'
+              : 'Try adjusting your search query, group, role, or active status filters.'}
+          </p>
+          {members.length === 0 && canModifyMembers && (
+            <button
+              onClick={onOpenAddMember}
+              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
             >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0">
-                      {member.fullName
-                        .split(' ')
-                        .map(n => n[0])
-                        .join('')
-                        .substring(0, 2)
-                        .toUpperCase()}
-                    </div>
-                    <div>
-                      <h3
-                        onClick={() => onOpenMemberProfile(member)}
-                        className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors"
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Add First Member</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredMembers.map((member) => {
+            const group = member.groupId ? serviceGroups.find(g => g.id === member.groupId) : undefined;
+            const isPresent = checkedInIds.has(member.id);
+            const isConfirming = confirmToggleId === member.id;
+            const isToggling = togglingId === member.id;
+
+            return (
+              <div
+                key={member.id}
+                className={`bg-white dark:bg-slate-900 border rounded-xl p-4 shadow-xs transition-all flex flex-col justify-between ${
+                  member.isActive
+                    ? 'border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-slate-700'
+                    : 'border-slate-200/80 dark:border-slate-800/70 bg-slate-50/70 dark:bg-slate-900/60 opacity-85'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-full font-bold text-xs flex items-center justify-center shrink-0 ${
+                          member.isActive
+                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
                       >
-                        {member.fullName}
-                      </h3>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        {member.memberCode} · {member.roleInGroup}
+                        {member.fullName
+                          .split(' ')
+                          .filter(Boolean)
+                          .map(n => n[0])
+                          .join('')
+                          .substring(0, 2)
+                          .toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <h3
+                          onClick={() => onOpenMemberProfile(member)}
+                          className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors truncate"
+                        >
+                          {member.fullName}
+                        </h3>
+                        {member.preferredName && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            Preferred: {member.preferredName}
+                          </div>
+                        )}
+                        <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          {member.memberCode} · {member.roleInGroup}
+                        </div>
                       </div>
                     </div>
+
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          member.isActive
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
+                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        {member.isActive ? 'Active' : 'Inactive'}
+                      </span>
+
+                      {member.isActive && (
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            isPresent
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {isPresent ? 'Present Today' : 'Pending'}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      isPresent
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {isPresent ? 'Present Today' : 'Pending'}
-                  </span>
+                  <div className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+                    <div className="flex items-center gap-2">
+                      <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                        {group?.name || 'General Congregation'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className={member.phone ? '' : 'italic text-slate-400'}>
+                        {member.phone || 'No phone on file'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className={`truncate ${member.email ? '' : 'italic text-slate-400'}`}>
+                        {member.email || 'No email on file'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
-                  <div className="flex items-center gap-2">
-                    <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {group?.name || 'General Congregation'}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span>{member.phone}</span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{member.email}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <button
-                  onClick={() => onOpenMemberProfile(member)}
-                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  View Attendance History →
-                </button>
-
-                {canModifyMembers && (
+                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                   <button
-                    onClick={() => {
-                      if (window.confirm(`Remove ${member.fullName} from directory?`)) {
-                        deleteMember(member.id);
-                      }
-                    }}
-                    title="Remove Member"
-                    className="p-1 text-slate-400 hover:text-rose-600 transition-colors"
+                    onClick={() => onOpenMemberProfile(member)}
+                    className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    {canModifyMembers ? 'View & Edit Profile →' : 'View Attendance History →'}
                   </button>
-                )}
+
+                  {canModifyMembers && (
+                    isConfirming ? (
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          disabled={isToggling}
+                          onClick={() => void handleToggleActiveStatus(member)}
+                          className={`px-2 py-1 rounded font-semibold text-white disabled:opacity-50 ${
+                            member.isActive
+                              ? 'bg-rose-600 hover:bg-rose-700'
+                              : 'bg-emerald-600 hover:bg-emerald-700'
+                          }`}
+                        >
+                          {isToggling
+                            ? 'Saving...'
+                            : member.isActive
+                            ? 'Confirm Deactivate'
+                            : 'Confirm Reactivate'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isToggling}
+                          onClick={() => setConfirmToggleId(null)}
+                          className="px-1.5 py-1 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmToggleId(member.id)}
+                        title={member.isActive ? 'Deactivate member' : 'Reactivate member'}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                          member.isActive
+                            ? 'text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                            : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                        }`}
+                      >
+                        {member.isActive ? (
+                          <>
+                            <UserX className="w-3.5 h-3.5" />
+                            <span>Deactivate</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>Reactivate</span>
+                          </>
+                        )}
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

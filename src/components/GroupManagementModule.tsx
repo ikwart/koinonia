@@ -32,10 +32,16 @@ export const GroupManagementModule: React.FC = () => {
   const [activeManageGroup, setActiveManageGroup] = useState<ServiceGroup | null>(serviceGroups[0] || null);
   const [transferSearch, setTransferSearch] = useState('');
   const [selectedMemberIdsToTransfer, setSelectedMemberIdsToTransfer] = useState<string[]>([]);
-  const [transferActionFeedback, setTransferActionFeedback] = useState<string | null>(null);
+  const [transferActionFeedback, setTransferActionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [isAssigning, setIsAssigning] = useState(false);
 
   useEffect(() => {
-    if (serviceGroups.length > 0 && (!activeManageGroup || !serviceGroups.some(g => g.id === activeManageGroup.id))) {
+    if (serviceGroups.length === 0) {
+      setActiveManageGroup(null);
+    } else if (!activeManageGroup || !serviceGroups.some(g => g.id === activeManageGroup.id)) {
       setActiveManageGroup(serviceGroups[0]);
     }
   }, [serviceGroups, activeManageGroup]);
@@ -71,7 +77,10 @@ export const GroupManagementModule: React.FC = () => {
     setNewLeadName('');
     setNewLeadPhone('');
     setActiveManageGroup(created);
-    setTransferActionFeedback(`Service group "${created.name}" created successfully.`);
+    setTransferActionFeedback({
+      type: 'success',
+      text: `Service group "${created.name}" created successfully.`,
+    });
     setTimeout(() => setTransferActionFeedback(null), 4000);
   };
 
@@ -81,7 +90,10 @@ export const GroupManagementModule: React.FC = () => {
 
     updateGroup(editingGroup);
     setEditingGroup(null);
-    setTransferActionFeedback(`Group "${editingGroup.name}" updated successfully.`);
+    setTransferActionFeedback({
+      type: 'success',
+      text: `Group "${editingGroup.name}" updated successfully.`,
+    });
     setTimeout(() => setTransferActionFeedback(null), 4000);
   };
 
@@ -95,20 +107,44 @@ export const GroupManagementModule: React.FC = () => {
       if (activeManageGroup?.id === deletingGroup.id) {
         setActiveManageGroup(serviceGroups.find(g => g.id !== deletingGroup.id) || null);
       }
-      setTransferActionFeedback(res.message);
+      setTransferActionFeedback({ type: 'success', text: res.message });
     } else {
-      setTransferActionFeedback(res.message);
+      setTransferActionFeedback({ type: 'error', text: res.message });
     }
   };
 
-  const handleExecuteTransfer = () => {
-    if (!activeManageGroup || selectedMemberIdsToTransfer.length === 0) return;
+  const handleExecuteTransfer = async () => {
+    if (!activeManageGroup || selectedMemberIdsToTransfer.length === 0 || isAssigning) return;
 
-    bulkAssignMembers(selectedMemberIdsToTransfer, activeManageGroup.id);
-    const count = selectedMemberIdsToTransfer.length;
-    setSelectedMemberIdsToTransfer([]);
-    setTransferActionFeedback(`${count} member(s) assigned to ${activeManageGroup.name}.`);
-    setTimeout(() => setTransferActionFeedback(null), 4000);
+    setIsAssigning(true);
+    try {
+      const res = await bulkAssignMembers(selectedMemberIdsToTransfer, activeManageGroup.id);
+      if (res.success) {
+        setSelectedMemberIdsToTransfer([]);
+      }
+      setTransferActionFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message,
+      });
+      setTimeout(() => setTransferActionFeedback(null), 4000);
+    } finally {
+      setIsAssigning(false);
+    }
+  };
+
+  const handleSingleAssign = async (memberId: string, targetGroupId: string | null) => {
+    if (isAssigning) return;
+    setIsAssigning(true);
+    try {
+      const res = await assignMemberToGroup(memberId, targetGroupId);
+      setTransferActionFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message,
+      });
+      setTimeout(() => setTransferActionFeedback(null), 4000);
+    } finally {
+      setIsAssigning(false);
+    }
   };
 
   const membersInActiveGroup = activeManageGroup
@@ -121,8 +157,9 @@ export const GroupManagementModule: React.FC = () => {
         const q = transferSearch.toLowerCase();
         return (
           m.fullName.toLowerCase().includes(q) ||
+          (m.preferredName || '').toLowerCase().includes(q) ||
           m.memberCode.toLowerCase().includes(q) ||
-          m.email.toLowerCase().includes(q)
+          (m.email || '').toLowerCase().includes(q)
         );
       })
     : [];
@@ -158,8 +195,14 @@ export const GroupManagementModule: React.FC = () => {
         </div>
 
         {transferActionFeedback && (
-          <div className="mt-4 p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-xs font-medium text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
-            <span>{transferActionFeedback}</span>
+          <div
+            className={`mt-4 p-3 rounded-lg text-xs font-medium flex items-center justify-between border ${
+              transferActionFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+            }`}
+          >
+            <span>{transferActionFeedback.text}</span>
             <button onClick={() => setTransferActionFeedback(null)} className="text-xs hover:underline">
               Dismiss
             </button>
@@ -178,6 +221,11 @@ export const GroupManagementModule: React.FC = () => {
           </div>
 
           <div className="space-y-2.5">
+            {serviceGroups.length === 0 && (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                No Supabase service groups found for this church yet. Members can still be registered as General Congregation (Unassigned).
+              </div>
+            )}
             {serviceGroups.map((group) => {
               const groupMemberCount = members.filter(m => m.groupId === group.id && m.isActive).length;
               const isSelected = activeManageGroup?.id === group.id;
@@ -302,10 +350,14 @@ export const GroupManagementModule: React.FC = () => {
                         {canAdminGroups && (
                           <div className="flex items-center gap-2 shrink-0">
                             <select
-                              value={member.groupId}
-                              onChange={(e) => assignMemberToGroup(member.id, e.target.value)}
-                              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-300"
+                              value={member.groupId || ''}
+                              disabled={isAssigning}
+                              onChange={(e) =>
+                                void handleSingleAssign(member.id, e.target.value || null)
+                              }
+                              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-300 disabled:opacity-50"
                             >
+                              <option value="">Unassign (General Congregation)</option>
                               {serviceGroups.map(g => (
                                 <option key={g.id} value={g.id}>
                                   Transfer to {g.name}
@@ -334,11 +386,17 @@ export const GroupManagementModule: React.FC = () => {
 
                     {selectedMemberIdsToTransfer.length > 0 && (
                       <button
-                        onClick={handleExecuteTransfer}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs flex items-center gap-1.5"
+                        type="button"
+                        disabled={isAssigning}
+                        onClick={() => void handleExecuteTransfer()}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-xs flex items-center gap-1.5"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
-                        <span>Transfer Selected ({selectedMemberIdsToTransfer.length})</span>
+                        <span>
+                          {isAssigning
+                            ? 'Assigning...'
+                            : `Transfer Selected (${selectedMemberIdsToTransfer.length})`}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -394,13 +452,12 @@ export const GroupManagementModule: React.FC = () => {
 
                           <button
                             type="button"
+                            disabled={isAssigning}
                             onClick={(e) => {
                               e.stopPropagation();
-                              assignMemberToGroup(member.id, activeManageGroup.id);
-                              setTransferActionFeedback(`${member.fullName} transferred to ${activeManageGroup.name}.`);
-                              setTimeout(() => setTransferActionFeedback(null), 4000);
+                              void handleSingleAssign(member.id, activeManageGroup.id);
                             }}
-                            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+                            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 disabled:opacity-50"
                           >
                             Assign Now →
                           </button>

@@ -22,7 +22,6 @@ import { KioskMode } from './components/KioskMode';
 import { AddMemberModal } from './components/AddMemberModal';
 import { MemberProfileModal } from './components/MemberProfileModal';
 import { PrintReportModal } from './components/PrintReportModal';
-import { ChurchMember } from './types/church';
 import { RotateCcw } from 'lucide-react';
 
 function ChurchWorkspaceShell({
@@ -39,18 +38,31 @@ function ChurchWorkspaceShell({
     authUser,
     isSuperAdmin,
     isChurchAdmin,
+    members,
     currentSession,
     resetToDefaultData,
     navigate,
   } = useChurch();
 
+  const canManageMembers = isChurchAdmin || isSuperAdmin;
+
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
-  const [selectedMember, setSelectedMember] = useState<ChurchMember | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+
+  const selectedMember = useMemo(
+    () => (selectedMemberId ? members.find(m => m.id === selectedMemberId) || null : null),
+    [members, selectedMemberId]
+  );
 
   // Sub-views inside Groups and Reports so all existing modules remain accessible
   const [groupsSubView, setGroupsSubView] = useState<'turnout' | 'manage'>('turnout');
   const [reportsSubView, setReportsSubView] = useState<'analytics' | 'insights'>('analytics');
+
+  useEffect(() => {
+    setIsAddMemberOpen(false);
+    setSelectedMemberId(null);
+  }, [activeChurch?.id]);
 
   const targetChurch = useMemo(
     () => churches.find(c => c.slug === churchSlug),
@@ -146,15 +158,19 @@ function ChurchWorkspaceShell({
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {(effectiveSection === 'overview' || effectiveSection === 'attendance') && (
           <CheckInStation
-            onOpenAddMember={() => setIsAddMemberOpen(true)}
-            onOpenMemberProfile={(m) => setSelectedMember(m)}
+            onOpenAddMember={() => {
+              if (canManageMembers) setIsAddMemberOpen(true);
+            }}
+            onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
           />
         )}
 
         {effectiveSection === 'members' && (
           <MemberDirectory
-            onOpenAddMember={() => setIsAddMemberOpen(true)}
-            onOpenMemberProfile={(m) => setSelectedMember(m)}
+            onOpenAddMember={() => {
+              if (canManageMembers) setIsAddMemberOpen(true);
+            }}
+            onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
           />
         )}
 
@@ -188,7 +204,7 @@ function ChurchWorkspaceShell({
             {groupsSubView === 'manage' && (isChurchAdmin || isSuperAdmin) ? (
               <GroupManagementModule />
             ) : (
-              <GroupAttendanceView onOpenMemberProfile={(m) => setSelectedMember(m)} />
+              <GroupAttendanceView onOpenMemberProfile={(m) => setSelectedMemberId(m.id)} />
             )}
           </div>
         )}
@@ -223,7 +239,7 @@ function ChurchWorkspaceShell({
             {reportsSubView === 'insights' && (isChurchAdmin || isSuperAdmin) ? (
               <LeadershipInsights onOpenReportModal={() => setIsPrintModalOpen(true)} />
             ) : (
-              <ReportingAnalyticsModule onOpenMemberProfile={(m) => setSelectedMember(m)} />
+              <ReportingAnalyticsModule onOpenMemberProfile={(m) => setSelectedMemberId(m.id)} />
             )}
           </div>
         )}
@@ -261,8 +277,11 @@ function ChurchWorkspaceShell({
       </footer>
 
       {/* Global Modals */}
-      <AddMemberModal isOpen={isAddMemberOpen} onClose={() => setIsAddMemberOpen(false)} />
-      <MemberProfileModal member={selectedMember} onClose={() => setSelectedMember(null)} />
+      <AddMemberModal
+        isOpen={isAddMemberOpen && canManageMembers}
+        onClose={() => setIsAddMemberOpen(false)}
+      />
+      <MemberProfileModal member={selectedMember} onClose={() => setSelectedMemberId(null)} />
       <PrintReportModal isOpen={isPrintModalOpen} onClose={() => setIsPrintModalOpen(false)} />
     </div>
   );

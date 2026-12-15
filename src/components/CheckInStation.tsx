@@ -118,9 +118,10 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
       const q = searchQuery.toLowerCase();
       return (
         m.fullName.toLowerCase().includes(q) ||
+        (m.preferredName || '').toLowerCase().includes(q) ||
         m.memberCode.toLowerCase().includes(q) ||
-        m.phone.includes(q) ||
-        m.email.toLowerCase().includes(q)
+        (m.phone || '').toLowerCase().includes(q) ||
+        (m.email || '').toLowerCase().includes(q)
       );
     });
   }, [members, selectedGroupFilter, searchQuery]);
@@ -196,7 +197,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
       startTime: newSessionStart,
       doorsOpenTime: newSessionDoors,
       location: newSessionLocation.trim() || 'Main Sanctuary',
-      targetAttendance: Math.max(members.length, 50),
+      targetAttendance: Math.max(members.filter(m => m.isActive).length, 50),
     });
     setIsNewSessionOpen(false);
     setSaveAsChurchTiming(false);
@@ -359,10 +360,10 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                All Groups ({members.length})
+                All Groups ({members.filter(m => m.isActive).length})
               </button>
               {serviceGroups.map((g) => {
-                const groupCount = members.filter(m => m.groupId === g.id).length;
+                const groupCount = members.filter(m => m.isActive && m.groupId === g.id).length;
                 return (
                   <button
                     key={g.id}
@@ -459,7 +460,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
 
                         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
                           <span className="font-medium text-slate-700 dark:text-slate-300">
-                            {group?.name || 'General'}
+                            {group?.name || 'General Congregation'}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>{member.roleInGroup}</span>
