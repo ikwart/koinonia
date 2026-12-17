@@ -71,7 +71,7 @@ function checkMemoryRateLimit(rule: RateLimitRule): RateLimitResult {
 function isValidUpstashUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return parsed.protocol === 'https:';
   } catch {
     return false;
   }
