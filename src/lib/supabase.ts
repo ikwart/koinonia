@@ -25,6 +25,18 @@ function validateSupabaseEnv(url: string, anonKey: string): string | null {
     if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
       return 'Invalid VITE_SUPABASE_URL: expected an http(s) Supabase project URL.';
     }
+    if (
+      parsedUrl.pathname !== '/' ||
+      parsedUrl.search !== '' ||
+      parsedUrl.hash !== '' ||
+      url.includes('?') ||
+      url.includes('#')
+    ) {
+      return (
+        'Invalid VITE_SUPABASE_URL: must be the root Supabase Project URL ' +
+        '(for example, https://your-project.supabase.co) without /rest/v1, /auth/v1, or other suffixes.'
+      );
+    }
   } catch {
     return 'Invalid VITE_SUPABASE_URL: value is not a valid URL.';
   }
