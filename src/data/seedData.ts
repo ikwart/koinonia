@@ -410,7 +410,7 @@ export const INITIAL_SESSIONS: ServiceSession[] = [
 export const INITIAL_MEMBERS: ChurchMember[] = [
   // Ushers
   { id: 'm-01', churchId: 'church-koinonia', memberCode: 'KP-1001', fullName: 'Caleb Vance', phone: '(555) 234-8901', email: 'caleb.v@koinonia.org', groupId: 'ushers', roleInGroup: 'Leader', joinedDate: '2021-03-15', isActive: true },
-  { id: 'm-02', churchId: 'church-koinonia', memberCode: 'KP-1002', fullName: 'Derrick Osei', phone: '(555) 234-8902', email: 'derrick.o@koinonia.org', groupId: 'ushers', roleInGroup: 'Volunteer', joinedDate: '2022-06-10', isActive: true },
+  { id: 'm-02', churchId: 'church-koinonia', memberCode: 'KP-1002', fullName: 'Derrick Osei', phone: '(555) 234-8902', email: 'derrick.o@koinonia.org', groupId: 'ushers', roleInGroup: 'Other', joinedDate: '2022-06-10', isActive: true },
   { id: 'm-03', churchId: 'church-koinonia', memberCode: 'KP-1003', fullName: 'Rebecca Sterling', phone: '(555) 234-8903', email: 'rebecca.s@koinonia.org', groupId: 'ushers', roleInGroup: 'Assistant', joinedDate: '2023-01-20', isActive: true },
   { id: 'm-04', churchId: 'church-koinonia', memberCode: 'KP-1004', fullName: 'Jonathan Pierce', phone: '(555) 234-8904', email: 'jpierce@gmail.com', groupId: 'ushers', roleInGroup: 'Member', joinedDate: '2024-04-12', isActive: true },
   { id: 'm-05', churchId: 'church-koinonia', memberCode: 'KP-1005', fullName: 'Priscilla Morales', phone: '(555) 234-8905', email: 'pmorales@koinonia.org', groupId: 'ushers', roleInGroup: 'Member', joinedDate: '2023-09-01', isActive: true },
@@ -419,25 +419,25 @@ export const INITIAL_MEMBERS: ChurchMember[] = [
   { id: 'm-06', churchId: 'church-koinonia', memberCode: 'KP-1006', fullName: 'Naomi Adebayo', phone: '(555) 345-6789', email: 'naomi.a@koinonia.org', groupId: 'choir', roleInGroup: 'Leader', joinedDate: '2020-08-14', isActive: true },
   { id: 'm-07', churchId: 'church-koinonia', memberCode: 'KP-1007', fullName: 'David Kimani', phone: '(555) 345-6790', email: 'dkimani@soundworship.com', groupId: 'choir', roleInGroup: 'Assistant', joinedDate: '2021-11-05', isActive: true },
   { id: 'm-08', churchId: 'church-koinonia', memberCode: 'KP-1008', fullName: 'Rachel Zimmerman', phone: '(555) 345-6791', email: 'rzimmerman@gmail.com', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2022-03-18', isActive: true },
-  { id: 'm-09', churchId: 'church-koinonia', memberCode: 'KP-1009', fullName: 'Solomon Mensah', phone: '(555) 345-6792', email: 'smensah@koinonia.org', groupId: 'choir', roleInGroup: 'Volunteer', joinedDate: '2023-07-22', isActive: true },
+  { id: 'm-09', churchId: 'church-koinonia', memberCode: 'KP-1009', fullName: 'Solomon Mensah', phone: '(555) 345-6792', email: 'smensah@koinonia.org', groupId: 'choir', roleInGroup: 'Other', joinedDate: '2023-07-22', isActive: true },
   { id: 'm-10', churchId: 'church-koinonia', memberCode: 'KP-1010', fullName: 'Esther Lawson', phone: '(555) 345-6793', email: 'elawson@koinonia.org', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2024-02-10', isActive: true },
   { id: 'm-11', churchId: 'church-koinonia', memberCode: 'KP-1011', fullName: 'Michael Chen', phone: '(555) 345-6794', email: 'mchen.music@gmail.com', groupId: 'choir', roleInGroup: 'Member', joinedDate: '2023-10-15', isActive: true },
 
   // Media & Sound
   { id: 'm-12', churchId: 'church-koinonia', memberCode: 'KP-1012', fullName: 'Marcus Thorne', phone: '(555) 456-7890', email: 'marcus.t@koinonia.org', groupId: 'media', roleInGroup: 'Leader', joinedDate: '2021-01-10', isActive: true },
   { id: 'm-13', churchId: 'church-koinonia', memberCode: 'KP-1013', fullName: 'Bryan Foster', phone: '(555) 456-7891', email: 'bfoster.tech@gmail.com', groupId: 'media', roleInGroup: 'Assistant', joinedDate: '2022-09-04', isActive: true },
-  { id: 'm-14', churchId: 'church-koinonia', memberCode: 'KP-1014', fullName: 'Chloe Henderson', phone: '(555) 456-7892', email: 'chloe.h@koinonia.org', groupId: 'media', roleInGroup: 'Volunteer', joinedDate: '2023-05-19', isActive: true },
+  { id: 'm-14', churchId: 'church-koinonia', memberCode: 'KP-1014', fullName: 'Chloe Henderson', phone: '(555) 456-7892', email: 'chloe.h@koinonia.org', groupId: 'media', roleInGroup: 'Other', joinedDate: '2023-05-19', isActive: true },
   { id: 'm-15', churchId: 'church-koinonia', memberCode: 'KP-1015', fullName: 'Timothy Vance', phone: '(555) 456-7893', email: 'tvance@live.com', groupId: 'media', roleInGroup: 'Member', joinedDate: '2024-08-01', isActive: true },
 
   // Children's Ministry
   { id: 'm-16', churchId: 'church-koinonia', memberCode: 'KP-1016', fullName: 'Hannah Montgomery', phone: '(555) 567-8901', email: 'hannah.m@koinonia.org', groupId: 'childrens', roleInGroup: 'Leader', joinedDate: '2020-04-12', isActive: true },
-  { id: 'm-17', churchId: 'church-koinonia', memberCode: 'KP-1017', fullName: 'Sarah Jenkins', phone: '(555) 567-8902', email: 'sjenkins@gmail.com', groupId: 'childrens', roleInGroup: 'Volunteer', joinedDate: '2022-02-14', isActive: true },
+  { id: 'm-17', churchId: 'church-koinonia', memberCode: 'KP-1017', fullName: 'Sarah Jenkins', phone: '(555) 567-8902', email: 'sjenkins@gmail.com', groupId: 'childrens', roleInGroup: 'Other', joinedDate: '2022-02-14', isActive: true },
   { id: 'm-18', churchId: 'church-koinonia', memberCode: 'KP-1018', fullName: 'Joshua Taylor', phone: '(555) 567-8903', email: 'jtaylor@koinonia.org', groupId: 'childrens', roleInGroup: 'Member', joinedDate: '2023-08-30', isActive: true },
   { id: 'm-19', churchId: 'church-koinonia', memberCode: 'KP-1019', fullName: 'Maria Santos', phone: '(555) 567-8904', email: 'msantos@gmail.com', groupId: 'childrens', roleInGroup: 'Assistant', joinedDate: '2024-01-11', isActive: true },
 
   // Hospitality & Greeters
   { id: 'm-20', churchId: 'church-koinonia', memberCode: 'KP-1020', fullName: 'Grace Njoroge', phone: '(555) 678-9012', email: 'grace.n@koinonia.org', groupId: 'greeters', roleInGroup: 'Leader', joinedDate: '2021-05-19', isActive: true },
-  { id: 'm-21', churchId: 'church-koinonia', memberCode: 'KP-1021', fullName: 'Linda Washington', phone: '(555) 678-9013', email: 'lwash@gmail.com', groupId: 'greeters', roleInGroup: 'Volunteer', joinedDate: '2022-11-20', isActive: true },
+  { id: 'm-21', churchId: 'church-koinonia', memberCode: 'KP-1021', fullName: 'Linda Washington', phone: '(555) 678-9013', email: 'lwash@gmail.com', groupId: 'greeters', roleInGroup: 'Other', joinedDate: '2022-11-20', isActive: true },
   { id: 'm-22', churchId: 'church-koinonia', memberCode: 'KP-1022', fullName: 'Robert DeLuca', phone: '(555) 678-9014', email: 'rdeluca@koinonia.org', groupId: 'greeters', roleInGroup: 'Member', joinedDate: '2023-06-08', isActive: true },
   { id: 'm-23', churchId: 'church-koinonia', memberCode: 'KP-1023', fullName: 'Abigail Clark', phone: '(555) 678-9015', email: 'aclark@gmail.com', groupId: 'greeters', roleInGroup: 'Member', joinedDate: '2024-03-25', isActive: true },
 
@@ -451,7 +451,7 @@ export const INITIAL_MEMBERS: ChurchMember[] = [
   { id: 'm-28', churchId: 'church-koinonia', memberCode: 'KP-1028', fullName: 'Elijah Brooks', phone: '(555) 890-1234', email: 'elijah.b@koinonia.org', groupId: 'youth', roleInGroup: 'Leader', joinedDate: '2022-04-10', isActive: true },
   { id: 'm-29', churchId: 'church-koinonia', memberCode: 'KP-1029', fullName: 'Chloe Brooks', phone: '(555) 890-1235', email: 'chloe.b@koinonia.org', groupId: 'youth', roleInGroup: 'Leader', joinedDate: '2022-04-10', isActive: true },
   { id: 'm-30', churchId: 'church-koinonia', memberCode: 'KP-1030', fullName: 'Daniel Okafor', phone: '(555) 890-1236', email: 'dokafor@gmail.com', groupId: 'youth', roleInGroup: 'Member', joinedDate: '2023-03-02', isActive: true },
-  { id: 'm-31', churchId: 'church-koinonia', memberCode: 'KP-1031', fullName: 'Zoe Martinez', phone: '(555) 890-1237', email: 'zoe.m@koinonia.org', groupId: 'youth', roleInGroup: 'Volunteer', joinedDate: '2024-05-18', isActive: true },
+  { id: 'm-31', churchId: 'church-koinonia', memberCode: 'KP-1031', fullName: 'Zoe Martinez', phone: '(555) 890-1237', email: 'zoe.m@koinonia.org', groupId: 'youth', roleInGroup: 'Other', joinedDate: '2024-05-18', isActive: true },
 
   // Congregation / Families
   { id: 'm-32', churchId: 'church-koinonia', memberCode: 'KP-1032', fullName: 'Arthur Pendelton', phone: '(555) 901-2345', email: 'arthur.p@gmail.com', groupId: 'general', roleInGroup: 'Member', joinedDate: '2020-02-11', isActive: true },

@@ -118,7 +118,7 @@ export const ChurchSettingsModule: React.FC = () => {
     setTimingIsPrimary(!!t.isPrimary);
   };
 
-  const handleSaveTiming = (e: React.FormEvent) => {
+  const handleSaveTiming = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isChurchAdmin) return;
     if (!timingLabel.trim() || !timingStart || !timingDoors) return;
@@ -135,7 +135,7 @@ export const ChurchSettingsModule: React.FC = () => {
       });
       setTimingFeedback({ text: res.message, type: res.success ? 'success' : 'error' });
     } else {
-      const res = addChurchTiming(
+      const res = await addChurchTiming(
         activeChurch.id,
         {
           label: timingLabel.trim(),
@@ -165,15 +165,20 @@ export const ChurchSettingsModule: React.FC = () => {
     setTimeout(() => setTimingFeedback(null), 4000);
   };
 
-  const handleActivateTimingSession = (t: ChurchServiceTiming) => {
-    const session = startSessionFromTiming(t.id);
-    if (session) {
+  const handleActivateTimingSession = async (t: ChurchServiceTiming) => {
+    const res = await startSessionFromTiming(t.id);
+    if (res.success && res.session) {
       setTimingFeedback({
-        text: `Active attendance session set to "${session.name}" (${formatTime12h(session.startTime)}).`,
+        text: `Active attendance session set to "${res.session.name}" (${formatTime12h(res.session.startTime)}).`,
         type: 'success',
       });
-      setTimeout(() => setTimingFeedback(null), 4000);
+    } else {
+      setTimingFeedback({
+        text: res.message || 'Unable to activate service session.',
+        type: 'error',
+      });
     }
+    setTimeout(() => setTimingFeedback(null), 4000);
   };
 
   const handleAddOfficer = (e: React.FormEvent) => {

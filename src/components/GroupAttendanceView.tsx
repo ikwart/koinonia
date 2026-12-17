@@ -27,6 +27,11 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
   const [selectedGroupId, setSelectedGroupId] = useState<string>(serviceGroups[0]?.id || '');
   const [editingCallTimeGroup, setEditingCallTimeGroup] = useState<ServiceGroup | null>(null);
   const [newCallMinutes, setNewCallMinutes] = useState<number>(30);
+  const [checkingInMemberId, setCheckingInMemberId] = useState<string | null>(null);
+  const [groupFeedback, setGroupFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!serviceGroups.some(g => g.id === selectedGroupId) && serviceGroups[0]) {
@@ -108,6 +113,22 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
     setEditingCallTimeGroup(null);
   };
 
+  const handleGroupMemberCheckIn = async (memberId: string) => {
+    if (checkingInMemberId) return;
+    setCheckingInMemberId(memberId);
+    setGroupFeedback(null);
+    try {
+      const res = await checkInMember(memberId);
+      setGroupFeedback({
+        type: res.success ? 'success' : 'error',
+        text: res.message,
+      });
+      setTimeout(() => setGroupFeedback(null), 4000);
+    } finally {
+      setCheckingInMemberId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -136,6 +157,21 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
             <span>Total Rostered: {members.length}</span>
           </div>
         </div>
+
+        {groupFeedback && (
+          <div
+            className={`mt-4 p-3 rounded-lg text-xs font-medium border flex items-center justify-between ${
+              groupFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 border-rose-200 dark:border-rose-800'
+            }`}
+          >
+            <span>{groupFeedback.text}</span>
+            <button onClick={() => setGroupFeedback(null)} className="hover:underline">
+              Dismiss
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Grid of Service Group Performance Cards */}
@@ -390,10 +426,11 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                         <td className="py-3 px-3 text-right">
                           {!isPresent ? (
                             <button
-                              onClick={() => checkInMember(member.id)}
-                              className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors"
+                              disabled={checkingInMemberId === member.id}
+                              onClick={() => void handleGroupMemberCheckIn(member.id)}
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded transition-colors"
                             >
-                              Check In
+                              {checkingInMemberId === member.id ? 'Checking In...' : 'Check In'}
                             </button>
                           ) : (
                             <button

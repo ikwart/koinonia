@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   Heart,
   UserCheck,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { ChurchMember } from '../types/church';
 
@@ -26,6 +28,8 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
+  const [kioskError, setKioskError] = useState<string | null>(null);
   const [successWelcome, setSuccessWelcome] = useState<{
     member: ChurchMember;
     groupName: string;
@@ -80,37 +84,47 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
           m.fullName.toLowerCase().includes(q) ||
           (m.preferredName || '').toLowerCase().includes(q) ||
           m.memberCode.toLowerCase().includes(q) ||
+          (m.whatsappNumber || '').toLowerCase().includes(q) ||
           (m.phone || '').toLowerCase().includes(q)
       )
       .slice(0, 6);
   }, [members, searchQuery]);
 
-  const handleKioskCheckIn = (member: ChurchMember) => {
-    const group = serviceGroups.find(g => g.id === member.groupId);
-    const res = checkInMember(member.id, {
-      method: 'Self Kiosk',
-    });
+  const handleKioskCheckIn = async (member: ChurchMember) => {
+    if (isCheckingIn) return;
+    setIsCheckingIn(true);
+    setKioskError(null);
 
-    if (res.success && res.record) {
-      setSuccessWelcome({
-        member,
-        groupName: group?.name || 'General Congregation',
-        arrivalTime: res.record.checkInTimeFormatted,
-        statusText:
-          res.record.punctualityStatus === 'early'
-            ? 'Early Arrival · Bless you!'
-            : res.record.punctualityStatus === 'on-time'
-            ? 'On Time · Welcome!'
-            : 'Welcome to Sanctuary',
+    try {
+      const group = serviceGroups.find(g => g.id === member.groupId);
+      const res = await checkInMember(member.id, {
+        method: 'Self Kiosk',
       });
-    } else {
-      const existing = todayRecords.find(r => r.memberId === member.id);
-      setSuccessWelcome({
-        member,
-        groupName: group?.name || 'General Congregation',
-        arrivalTime: existing?.checkInTimeFormatted || timeFormatted,
-        statusText: 'Already checked in today',
-      });
+
+      if (res.success && res.record) {
+        setSuccessWelcome({
+          member,
+          groupName: group?.name || 'General Congregation',
+          arrivalTime: res.record.checkInTimeFormatted,
+          statusText:
+            res.record.punctualityStatus === 'early'
+              ? 'Early Arrival · Bless you!'
+              : res.record.punctualityStatus === 'on-time'
+              ? 'On Time · Welcome!'
+              : 'Welcome to Sanctuary',
+        });
+      } else if (res.record) {
+        setSuccessWelcome({
+          member,
+          groupName: group?.name || 'General Congregation',
+          arrivalTime: res.record.checkInTimeFormatted || timeFormatted,
+          statusText: 'Already checked in today',
+        });
+      } else {
+        setKioskError(res.message || 'Unable to complete check-in. Please ask an usher for help.');
+      }
+    } finally {
+      setIsCheckingIn(false);
     }
   };
 
@@ -233,6 +247,13 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
               )}
             </div>
 
+            {kioskError && (
+              <div className="p-4 rounded-xl bg-rose-950/90 border border-rose-500/50 text-rose-100 text-sm flex items-center gap-2.5">
+                <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
+                <span>{kioskError}</span>
+              </div>
+            )}
+
             {searchQuery && (
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {searchResults.length === 0 ? (
@@ -247,8 +268,10 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
                     return (
                       <div
                         key={member.id}
-                        onClick={() => handleKioskCheckIn(member)}
-                        className="cursor-pointer p-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 hover:border-blue-400/60 transition-all flex items-center justify-between gap-4 group"
+                        onClick={() => void handleKioskCheckIn(member)}
+                        className={`cursor-pointer p-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/10 hover:border-blue-400/60 transition-all flex items-center justify-between gap-4 group ${
+                          isCheckingIn ? 'opacity-70 pointer-events-none' : ''
+                        }`}
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-white/10 group-hover:bg-blue-600 font-bold text-sm flex items-center justify-center transition-colors">
@@ -280,8 +303,12 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-lg transition-colors shadow-sm">
-                              <UserCheck className="w-4 h-4" />
-                              <span>Tap to Check In</span>
+                              {isCheckingIn ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <UserCheck className="w-4 h-4" />
+                              )}
+                              <span>{isCheckingIn ? 'Checking In...' : 'Tap to Check In'}</span>
                             </span>
                           )}
                         </div>

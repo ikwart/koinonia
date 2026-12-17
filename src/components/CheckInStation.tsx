@@ -10,6 +10,8 @@ import {
   RotateCcw,
   SlidersHorizontal,
   CalendarPlus,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { ChurchMember, PunctualityStatus } from '../types/church';
 
@@ -28,6 +30,8 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     serviceGroups,
     currentSession,
     todayRecords,
+    attendanceError,
+    refreshAttendance,
     checkInMember,
     undoCheckIn,
     createSession,
@@ -44,6 +48,10 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     text: string;
     type: 'success' | 'info' | 'error';
   } | null>(null);
+  const [checkingInMemberId, setCheckingInMemberId] = useState<string | null>(null);
+  const [undoingRecordId, setUndoingRecordId] = useState<string | null>(null);
+  const [isSubmittingCustomCheckIn, setIsSubmittingCustomCheckIn] = useState(false);
+  const [isCreatingSession, setIsCreatingSession] = useState(false);
 
   // Custom check-in time modal state
   const [customTimeTargetMember, setCustomTimeTargetMember] = useState<ChurchMember | null>(null);
@@ -120,6 +128,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
         m.fullName.toLowerCase().includes(q) ||
         (m.preferredName || '').toLowerCase().includes(q) ||
         m.memberCode.toLowerCase().includes(q) ||
+        (m.whatsappNumber || '').toLowerCase().includes(q) ||
         (m.phone || '').toLowerCase().includes(q) ||
         (m.email || '').toLowerCase().includes(q)
       );
@@ -136,76 +145,126 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
     };
   }, [filteredMembers, checkedInMap]);
 
-  const handleQuickCheckIn = (member: ChurchMember) => {
-    const res = checkInMember(member.id, {
-      method: isAttendanceOfficer ? 'Attendance Officer' : 'Usher Station',
-    });
+  const handleQuickCheckIn = async (member: ChurchMember) => {
+    if (checkingInMemberId) return;
+    setCheckingInMemberId(member.id);
+    try {
+      const res = await checkInMember(member.id, {
+        method: isAttendanceOfficer ? 'Attendance Officer' : 'Usher Station',
+      });
 
-    if (res.success) {
-      setFeedbackMessage({ text: res.message, type: 'success' });
-    } else {
-      setFeedbackMessage({ text: res.message, type: 'info' });
+      if (res.success) {
+        setFeedbackMessage({ text: res.message, type: 'success' });
+      } else {
+        setFeedbackMessage({
+          text: res.message,
+          type: res.record ? 'info' : 'error',
+        });
+      }
+
+      setTimeout(() => setFeedbackMessage(null), 5000);
+    } finally {
+      setCheckingInMemberId(null);
     }
-
-    setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
-  const handleCustomCheckInSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customTimeTargetMember || !customTimeInput) return;
-
-    const res = checkInMember(customTimeTargetMember.id, {
-      customTimeStr: customTimeInput,
-      method: isAttendanceOfficer ? 'Attendance Officer' : 'Admin Manual',
-      notes: customTimeNotes,
-    });
-
-    if (res.success) {
-      setFeedbackMessage({ text: res.message, type: 'success' });
-    } else {
-      setFeedbackMessage({ text: res.message, type: 'info' });
+  const handleUndoCheckIn = async (recordId: string) => {
+    if (undoingRecordId) return;
+    setUndoingRecordId(recordId);
+    try {
+      const res = await undoCheckIn(recordId);
+      setFeedbackMessage({
+        text: res.message,
+        type: res.success ? 'info' : 'error',
+      });
+      setTimeout(() => setFeedbackMessage(null), 4000);
+    } finally {
+      setUndoingRecordId(null);
     }
-
-    setCustomTimeTargetMember(null);
-    setCustomTimeInput('');
-    setCustomTimeNotes('');
-    setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
-  const handleCreateSessionSubmit = (e: React.FormEvent) => {
+  const handleCustomCheckInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSessionName.trim()) return;
+    if (!customTimeTargetMember || !customTimeInput || isSubmittingCustomCheckIn) return;
 
-    if (saveAsChurchTiming && isChurchAdmin && activeChurch) {
-      addChurchTiming(
-        activeChurch.id,
-        {
-          label: newSessionName.trim(),
-          dayOfWeek: 'Sunday',
-          startTime: newSessionStart,
-          doorsOpenTime: newSessionDoors,
-          location: newSessionLocation.trim() || 'Main Sanctuary',
-          isPrimary: false,
-        },
-        false
-      );
+    setIsSubmittingCustomCheckIn(true);
+    try {
+      const res = await checkInMember(customTimeTargetMember.id, {
+        customTimeStr: customTimeInput,
+        method: isAttendanceOfficer ? 'Attendance Officer' : 'Admin Manual',
+        notes: customTimeNotes,
+      });
+
+      if (res.success) {
+        setFeedbackMessage({ text: res.message, type: 'success' });
+        setCustomTimeTargetMember(null);
+        setCustomTimeInput('');
+        setCustomTimeNotes('');
+      } else {
+        setFeedbackMessage({
+          text: res.message,
+          type: res.record ? 'info' : 'error',
+        });
+        if (res.record) {
+          setCustomTimeTargetMember(null);
+        }
+      }
+
+      setTimeout(() => setFeedbackMessage(null), 5000);
+    } finally {
+      setIsSubmittingCustomCheckIn(false);
     }
+  };
 
-    const created = createSession({
-      name: newSessionName.trim(),
-      date: newSessionDate,
-      startTime: newSessionStart,
-      doorsOpenTime: newSessionDoors,
-      location: newSessionLocation.trim() || 'Main Sanctuary',
-      targetAttendance: Math.max(members.filter(m => m.isActive).length, 50),
-    });
-    setIsNewSessionOpen(false);
-    setSaveAsChurchTiming(false);
-    setFeedbackMessage({
-      text: `Active attendance session switched to "${created.name}" (${created.date} · ${formatTime12h(created.startTime)}).`,
-      type: 'success',
-    });
-    setTimeout(() => setFeedbackMessage(null), 5000);
+  const handleCreateSessionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSessionName.trim() || isCreatingSession) return;
+
+    setIsCreatingSession(true);
+    try {
+      if (saveAsChurchTiming && isChurchAdmin && activeChurch) {
+        await addChurchTiming(
+          activeChurch.id,
+          {
+            label: newSessionName.trim(),
+            dayOfWeek: 'Sunday',
+            startTime: newSessionStart,
+            doorsOpenTime: newSessionDoors,
+            location: newSessionLocation.trim() || 'Main Sanctuary',
+            isPrimary: false,
+          },
+          false
+        );
+      }
+
+      const createdRes = await createSession({
+        name: newSessionName.trim(),
+        date: newSessionDate,
+        startTime: newSessionStart,
+        doorsOpenTime: newSessionDoors,
+        location: newSessionLocation.trim() || 'Main Sanctuary',
+        targetAttendance: Math.max(members.filter(m => m.isActive).length, 50),
+      });
+
+      if (!createdRes.success || !createdRes.session) {
+        setFeedbackMessage({
+          text: createdRes.message || 'Unable to create service session in Supabase.',
+          type: 'error',
+        });
+        return;
+      }
+
+      const created = createdRes.session;
+      setIsNewSessionOpen(false);
+      setSaveAsChurchTiming(false);
+      setFeedbackMessage({
+        text: `Active attendance session switched to "${created.name}" (${created.date} · ${formatTime12h(created.startTime)}).`,
+        type: 'success',
+      });
+      setTimeout(() => setFeedbackMessage(null), 5000);
+    } finally {
+      setIsCreatingSession(false);
+    }
   };
 
   const getPunctualityBadge = (status: PunctualityStatus, diffMinutes: number) => {
@@ -291,17 +350,40 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
           </div>
         </div>
 
+        {/* Attendance Load Error Banner */}
+        {attendanceError && (
+          <div className="mt-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Attendance sync error: {attendanceError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshAttendance()}
+              className="font-semibold underline shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Feedback Alert */}
         {feedbackMessage && (
           <div
             className={`mt-4 p-3 rounded-lg text-xs font-medium flex items-center justify-between ${
               feedbackMessage.type === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
+                : feedbackMessage.type === 'error'
+                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
                 : 'bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 border border-blue-200 dark:border-blue-800'
             }`}
           >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {feedbackMessage.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
               <span>{feedbackMessage.text}</span>
             </div>
             <button
@@ -480,16 +562,22 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                             {getPunctualityBadge(record.punctualityStatus, record.arrivalDifferenceMinutes)}
                           </div>
                           <button
-                            onClick={() => undoCheckIn(record.id)}
+                            disabled={undoingRecordId === record.id}
+                            onClick={() => void handleUndoCheckIn(record.id)}
                             title="Undo this check-in"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md transition-colors"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md transition-colors disabled:opacity-50"
                           >
-                            <RotateCcw className="w-3.5 h-3.5" />
+                            {undoingRecordId === record.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       ) : (
                         <div className="flex items-center gap-2">
                           <button
+                            disabled={checkingInMemberId === member.id}
                             onClick={() => {
                               setCustomTimeTargetMember(member);
                               const now = new Date();
@@ -498,17 +586,27 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                               setCustomTimeInput(`${hh}:${mm}`);
                             }}
                             title="Set retroactive arrival time"
-                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
+                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-50"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5" />
                           </button>
 
                           <button
-                            onClick={() => handleQuickCheckIn(member)}
-                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
+                            disabled={checkingInMemberId === member.id}
+                            onClick={() => void handleQuickCheckIn(member)}
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
                           >
-                            <UserCheck className="w-3.5 h-3.5" />
-                            <span>Check In</span>
+                            {checkingInMemberId === member.id ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Saving...</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="w-3.5 h-3.5" />
+                                <span>Check In</span>
+                              </>
+                            )}
                           </button>
                         </div>
                       )}
@@ -629,16 +727,25 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isSubmittingCustomCheckIn}
                   onClick={() => setCustomTimeTargetMember(null)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg"
+                  className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm"
+                  disabled={isSubmittingCustomCheckIn}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-sm"
                 >
-                  Save Check-In
+                  {isSubmittingCustomCheckIn ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Check-In</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -768,16 +875,25 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isCreatingSession}
                   onClick={() => setIsNewSessionOpen(false)}
-                  className="px-3.5 py-2 font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 rounded-lg"
+                  className="px-3.5 py-2 font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs"
+                  disabled={isCreatingSession}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-xs"
                 >
-                  Create &amp; Activate
+                  {isCreatingSession ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Creating...</span>
+                    </>
+                  ) : (
+                    <span>Create &amp; Activate</span>
+                  )}
                 </button>
               </div>
             </form>

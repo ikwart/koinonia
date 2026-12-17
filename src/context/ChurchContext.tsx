@@ -4,6 +4,7 @@ import {
   ServiceSession,
   ChurchMember,
   AttendanceRecord,
+  PunctualityStatus,
   HistoricalSundaySummary,
   AIInsightReport,
   UserRole,
@@ -21,6 +22,9 @@ import {
   PendingChurchRegistration,
   CreateMemberInput,
   UpdateMemberInput,
+  CustomMemberSection,
+  CustomMemberSectionOption,
+  MemberSectionAssignment,
 } from '../types/church';
 import {
   INITIAL_PLATFORM_SETTINGS,
@@ -125,7 +129,7 @@ interface ChurchContextType {
     churchId: string,
     timing: Omit<ChurchServiceTiming, 'id'>,
     openSessionNow?: boolean
-  ) => { success: boolean; message: string; timing?: ChurchServiceTiming; session?: ServiceSession };
+  ) => Promise<{ success: boolean; message: string; timing?: ChurchServiceTiming; session?: ServiceSession }>;
   updateChurchTiming: (
     churchId: string,
     timing: ChurchServiceTiming
@@ -135,7 +139,10 @@ interface ChurchContextType {
     timingId: string
   ) => { success: boolean; message: string };
   setPrimaryChurchTiming: (churchId: string, timingId: string) => void;
-  startSessionFromTiming: (timingId: string, date?: string) => ServiceSession | null;
+  startSessionFromTiming: (
+    timingId: string,
+    date?: string
+  ) => Promise<{ success: boolean; session?: ServiceSession; message: string }>;
 
   // Super Admin Platform Management
   platformSettings: PlatformSettings;
@@ -160,6 +167,17 @@ interface ChurchContextType {
 
   // Scoped Groups (for active church)
   serviceGroups: ServiceGroup[];
+  ensureServiceGroup: (groupData: {
+    name: string;
+    category?: ServiceGroup['category'];
+    description?: string;
+    leadName?: string;
+    leadPhone?: string;
+    callTimeMinutesBefore?: number;
+    colorTheme?: string;
+    accentHex?: string;
+    meetingFrequency?: string;
+  }) => Promise<{ success: boolean; group?: ServiceGroup; message: string }>;
   createGroup: (groupData: Omit<ServiceGroup, 'id' | 'churchId'>) => ServiceGroup;
   updateGroup: (group: ServiceGroup) => void;
   deleteGroup: (groupId: string, targetReassignGroupId?: string) => { success: boolean; message: string };
@@ -173,6 +191,40 @@ interface ChurchContextType {
     targetGroupId: string | null
   ) => Promise<{ success: boolean; message: string }>;
   updateGroupCallTime: (groupId: string, callMinutes: number) => void;
+
+  // Scoped Custom Member Sections (Supabase-backed per church)
+  memberSections: CustomMemberSection[];
+  isSectionsLoading: boolean;
+  sectionsError: string | null;
+  createMemberSection: (
+    name: string,
+    options: string[]
+  ) => Promise<{ success: boolean; section?: CustomMemberSection; message: string }>;
+  addOptionToMemberSection: (
+    sectionIdOrName: string,
+    optionInput: string
+  ) => Promise<{
+    success: boolean;
+    section?: CustomMemberSection;
+    addedOptions?: CustomMemberSectionOption[];
+    message: string;
+  }>;
+  updateMemberSection: (
+    sectionId: string,
+    newName: string
+  ) => Promise<{ success: boolean; section?: CustomMemberSection; message: string }>;
+  updateMemberSectionOption: (
+    sectionId: string,
+    optionId: string,
+    newName: string
+  ) => Promise<{ success: boolean; option?: CustomMemberSectionOption; message: string }>;
+  removeMemberSection: (
+    sectionIdOrName: string
+  ) => Promise<{ success: boolean; message: string }>;
+  removeMemberSectionOption: (
+    sectionId: string,
+    optionId: string
+  ) => Promise<{ success: boolean; message: string }>;
 
   // Scoped Members (for active church)
   members: ChurchMember[];
@@ -195,9 +247,14 @@ interface ChurchContextType {
   currentSessionId: string;
   currentSession: ServiceSession;
   setCurrentSessionId: (id: string) => void;
-  createSession: (sessionData: Omit<ServiceSession, 'id' | 'churchId'>) => ServiceSession;
+  createSession: (
+    sessionData: Omit<ServiceSession, 'id' | 'churchId'>
+  ) => Promise<{ success: boolean; session?: ServiceSession; message: string }>;
   attendanceRecords: AttendanceRecord[];
   todayRecords: AttendanceRecord[];
+  isAttendanceLoading: boolean;
+  attendanceError: string | null;
+  refreshAttendance: () => Promise<void>;
   checkInMember: (
     memberId: string,
     options?: {
@@ -206,8 +263,8 @@ interface ChurchContextType {
       notes?: string;
       memberOverride?: ChurchMember;
     }
-  ) => { success: boolean; record?: AttendanceRecord; message: string };
-  undoCheckIn: (recordId: string) => void;
+  ) => Promise<{ success: boolean; record?: AttendanceRecord; message: string }>;
+  undoCheckIn: (recordId: string) => Promise<{ success: boolean; message: string }>;
 
   // Analytics & Period Reporting
   historicalSundays: HistoricalSundaySummary[];
@@ -253,6 +310,7 @@ const STORAGE_KEYS = {
   OFFICERS: 'koinonia_officers_v4',
   GROUPS: 'koinonia_groups_v4',
   MEMBERS: 'koinonia_members_v4',
+  MEMBER_SECTIONS: 'koinonia_church_member_sections_v1',
   SESSIONS: 'koinonia_sessions_v4',
   ATTENDANCE: 'koinonia_attendance_v4',
   SESSION_ID: 'koinonia_active_session_v4',
@@ -273,15 +331,71 @@ function toNullableUuid(
   return trimmed;
 }
 
+export const STANDARD_SERVICE_GROUP_PRESETS: Array<{
+  presetKey: string;
+  name: string;
+  category: ServiceGroup['category'];
+  description: string;
+  callTimeMinutesBefore: number;
+  colorTheme: string;
+  accentHex: string;
+}> = [
+  {
+    presetKey: 'preset:praise-and-worship',
+    name: 'Praise and Worship',
+    category: 'worship',
+    description: 'Vocalists, choir, instrumentalists, and worship leading team.',
+    callTimeMinutesBefore: 45,
+    colorTheme: 'indigo',
+    accentHex: '#4F46E5',
+  },
+  {
+    presetKey: 'preset:ushers',
+    name: 'Ushers',
+    category: 'hospitality',
+    description: 'Sanctuary welcoming, seating guidance, offering, and order.',
+    callTimeMinutesBefore: 45,
+    colorTheme: 'blue',
+    accentHex: '#2563EB',
+  },
+  {
+    presetKey: 'preset:administration',
+    name: 'Administration',
+    category: 'pastoral',
+    description: 'Church office, coordination, member records, and service operations.',
+    callTimeMinutesBefore: 30,
+    colorTheme: 'slate',
+    accentHex: '#475569',
+  },
+  {
+    presetKey: 'preset:media',
+    name: 'Media',
+    category: 'technical',
+    description: 'Audio engineering, projection, livestream, cameras, and lighting.',
+    callTimeMinutesBefore: 60,
+    colorTheme: 'sky',
+    accentHex: '#0284C7',
+  },
+  {
+    presetKey: 'preset:transportation-and-logistics',
+    name: 'Transportation and Logistics',
+    category: 'outreach',
+    description: 'Church shuttle transport, parking coordination, and equipment logistics.',
+    callTimeMinutesBefore: 45,
+    colorTheme: 'emerald',
+    accentHex: '#059669',
+  },
+];
+
 const MEMBER_SELECT_COLUMNS =
-  'id, church_id, member_code, full_name, preferred_name, phone, email, group_id, role_in_group, joined_date, avatar_seed, is_active, notes, created_at, updated_at';
+  'id, church_id, member_code, full_name, preferred_name, phone, email, group_id, role_in_group, joined_date, date_of_birth, avatar_seed, is_active, notes, created_at, updated_at';
 
 const VALID_GROUP_ROLES: ChurchMember['roleInGroup'][] = [
   'Member',
   'Leader',
   'Assistant',
-  'Volunteer',
   'Pastor',
+  'Other',
 ];
 
 const VALID_GROUP_CATEGORIES: ServiceGroup['category'][] = [
@@ -295,6 +409,182 @@ const VALID_GROUP_CATEGORIES: ServiceGroup['category'][] = [
   'outreach',
 ];
 
+function sanitizeMetaValue(val: string | null | undefined): string | null {
+  if (!val) return null;
+  const cleaned = val
+    .replace(/[\r\n]+/g, ', ')
+    .replace(/[[\]]/g, '')
+    .trim();
+  return cleaned || null;
+}
+
+function sanitizeSectionToken(val: string | null | undefined): string | null {
+  if (!val) return null;
+  const cleaned = val
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[[\]=]/g, '')
+    .trim();
+  return cleaned || null;
+}
+
+function normalizeIsoDate(val: string | null | undefined): string | null {
+  if (!val) return null;
+  const trimmed = String(val).trim().split('T')[0];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function decodeMemberMeta(
+  dbPhone: string | null | undefined,
+  dbNotes: string | null | undefined
+): {
+  whatsappNumber: string | null;
+  phone: string | null;
+  residentialAddress: string | null;
+  dateOfBirth: string | null;
+  customSections: Record<string, string>;
+  notes: string | null;
+  hasLegacyDobTag: boolean;
+  hasLegacySectionTags: boolean;
+} {
+  const rawNotes = dbNotes || '';
+  let whatsappNumber: string | null = null;
+  let otherPhone: string | null = null;
+  let residentialAddress: string | null = null;
+  let dateOfBirth: string | null = null;
+  let hasLegacyDobTag = false;
+  let hasLegacySectionTags = false;
+  const customSections: Record<string, string> = {};
+  const remainingLines: string[] = [];
+
+  for (const line of rawNotes.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const waMatch = trimmed.match(/^\[WhatsApp:\s*(.+)\]$/i);
+    if (waMatch) {
+      whatsappNumber = waMatch[1].trim() || null;
+      continue;
+    }
+    const phoneMatch = trimmed.match(/^\[Other Phone:\s*(.+)\]$/i);
+    if (phoneMatch) {
+      otherPhone = phoneMatch[1].trim() || null;
+      continue;
+    }
+    const addrMatch = trimmed.match(/^\[Address:\s*(.+)\]$/i);
+    if (addrMatch) {
+      residentialAddress = addrMatch[1].trim() || null;
+      continue;
+    }
+    const dobMatch = trimmed.match(/^\[DOB:\s*(.+)\]$/i);
+    if (dobMatch) {
+      hasLegacyDobTag = true;
+      dateOfBirth = normalizeIsoDate(dobMatch[1].trim()) || dobMatch[1].trim() || null;
+      continue;
+    }
+    const sectionMatch = trimmed.match(/^\[Section:\s*(.+?)\s*=\s*(.+)\]$/i);
+    if (sectionMatch) {
+      hasLegacySectionTags = true;
+      const secKey = sectionMatch[1].trim();
+      const secVal = sectionMatch[2].trim();
+      if (secKey && secVal) {
+        customSections[secKey] = secVal;
+      }
+      continue;
+    }
+    remainingLines.push(line);
+  }
+
+  const resolvedPhone =
+    otherPhone !== null ? otherPhone : whatsappNumber === null ? dbPhone?.trim() || null : null;
+  const cleanNotes = remainingLines.join('\n').trim() || null;
+
+  return {
+    whatsappNumber,
+    phone: resolvedPhone,
+    residentialAddress,
+    dateOfBirth,
+    customSections,
+    notes: cleanNotes,
+    hasLegacyDobTag,
+    hasLegacySectionTags,
+  };
+}
+
+function encodeMemberMeta(fields: {
+  whatsappNumber?: string | null;
+  phone?: string | null;
+  residentialAddress?: string | null;
+  notes?: string | null;
+  preserveLegacyDob?: string | null;
+  preserveLegacySections?: Record<string, string> | null;
+}): { dbPhone: string | null; dbNotes: string | null } {
+  const wa = sanitizeMetaValue(fields.whatsappNumber);
+  const otherPhone = sanitizeMetaValue(fields.phone);
+  const address = sanitizeMetaValue(fields.residentialAddress);
+
+  const cleanUserNotes = (fields.notes || '')
+    .split(/\r?\n/)
+    .filter((line) => {
+      const t = line.trim();
+      return (
+        !/^\[WhatsApp:\s*.+\]$/i.test(t) &&
+        !/^\[Other Phone:\s*.+\]$/i.test(t) &&
+        !/^\[Address:\s*.+\]$/i.test(t) &&
+        !/^\[DOB:\s*.+\]$/i.test(t) &&
+        !/^\[Section:\s*.+?\s*=\s*.+\]$/i.test(t)
+      );
+    })
+    .join('\n')
+    .trim();
+
+  const metaLines: string[] = [];
+  if (wa) metaLines.push(`[WhatsApp: ${wa}]`);
+  if (otherPhone) metaLines.push(`[Other Phone: ${otherPhone}]`);
+  if (address) metaLines.push(`[Address: ${address}]`);
+
+  // Only retain unmigrated legacy tags if explicitly requested (never for new writes)
+  const legacyDob = normalizeIsoDate(fields.preserveLegacyDob);
+  if (legacyDob) {
+    metaLines.push(`[DOB: ${legacyDob}]`);
+  }
+  if (fields.preserveLegacySections) {
+    for (const [rawKey, rawVal] of Object.entries(fields.preserveLegacySections)) {
+      const cleanKey = sanitizeSectionToken(rawKey);
+      const cleanVal = sanitizeSectionToken(rawVal);
+      if (cleanKey && cleanVal) {
+        metaLines.push(`[Section: ${cleanKey} = ${cleanVal}]`);
+      }
+    }
+  }
+
+  const dbPhone = wa || otherPhone || null;
+  const dbNotes = [cleanUserNotes, metaLines.join('\n')].filter(Boolean).join('\n\n') || null;
+
+  return { dbPhone, dbNotes };
+}
+
+function stripVerifiedLegacyMetaFromNotes(
+  rawNotes: string | null | undefined,
+  options: { stripDob: boolean; stripSections: boolean }
+): string | null {
+  if (!rawNotes) return null;
+  const keptLines = rawNotes.split(/\r?\n/).filter((line) => {
+    const t = line.trim();
+    if (options.stripDob && /^\[DOB:\s*.+\]$/i.test(t)) return false;
+    if (options.stripSections && /^\[Section:\s*.+?\s*=\s*.+\]$/i.test(t)) return false;
+    return true;
+  });
+  return keptLines.join('\n').replace(/\n{3,}/g, '\n\n').trim() || null;
+}
+
 function mapDbMemberToChurchMember(row: {
   id: string;
   church_id: string;
@@ -306,15 +596,21 @@ function mapDbMemberToChurchMember(row: {
   group_id?: string | null;
   role_in_group?: string | null;
   joined_date?: string | null;
+  date_of_birth?: string | null;
   avatar_seed?: string | null;
   is_active?: boolean | null;
   notes?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }): ChurchMember {
-  const roleInGroup = VALID_GROUP_ROLES.includes(row.role_in_group as ChurchMember['roleInGroup'])
-    ? (row.role_in_group as ChurchMember['roleInGroup'])
+  const normalizedRoleRaw = row.role_in_group === 'Volunteer' ? 'Other' : row.role_in_group;
+  const roleInGroup = VALID_GROUP_ROLES.includes(normalizedRoleRaw as ChurchMember['roleInGroup'])
+    ? (normalizedRoleRaw as ChurchMember['roleInGroup'])
     : 'Member';
+
+  const decoded = decodeMemberMeta(row.phone, row.notes);
+  const dbDob = normalizeIsoDate(row.date_of_birth);
+  const legacyDob = normalizeIsoDate(decoded.dateOfBirth);
 
   return {
     id: row.id,
@@ -322,8 +618,11 @@ function mapDbMemberToChurchMember(row: {
     memberCode: row.member_code || '',
     fullName: row.full_name,
     preferredName: row.preferred_name ?? null,
-    phone: row.phone ?? null,
+    whatsappNumber: decoded.whatsappNumber,
+    phone: decoded.phone,
     email: row.email ?? null,
+    residentialAddress: decoded.residentialAddress,
+    dateOfBirth: dbDob || legacyDob || null,
     groupId: row.group_id ?? null,
     roleInGroup,
     joinedDate: row.joined_date
@@ -331,9 +630,11 @@ function mapDbMemberToChurchMember(row: {
       : row.created_at
       ? String(row.created_at).split('T')[0]
       : new Date().toISOString().split('T')[0],
+    customSections: decoded.customSections,
+    sectionAssignments: {},
     avatarSeed: row.avatar_seed ?? null,
     isActive: row.is_active !== false,
-    notes: row.notes ?? null,
+    notes: decoded.notes,
     createdAt: row.created_at ?? undefined,
     updatedAt: row.updated_at ?? undefined,
   };
@@ -374,6 +675,118 @@ function mapDbGroupToServiceGroup(row: {
     meetingFrequency: row.meeting_frequency || undefined,
     createdAt: row.created_at ? String(row.created_at).split('T')[0] : undefined,
   };
+}
+
+const VALID_PUNCTUALITY_STATUSES: PunctualityStatus[] = [
+  'early',
+  'on-time',
+  'late-mild',
+  'late-severe',
+];
+
+const VALID_CHECKIN_METHODS: AttendanceRecord['checkInMethod'][] = [
+  'Usher Station',
+  'Self Kiosk',
+  'Barcode Scan',
+  'Admin Manual',
+  'Attendance Officer',
+];
+
+function mapDbSessionToServiceSession(row: {
+  id: string;
+  church_id: string;
+  name?: string | null;
+  title?: string | null;
+  session_name?: string | null;
+  service_date?: string | null;
+  session_date?: string | null;
+  date?: string | null;
+  attendance_date?: string | null;
+  start_time?: string | null;
+  doors_open_time?: string | null;
+  location?: string | null;
+  target_attendance?: number | null;
+}): ServiceSession {
+  const rawDate =
+    row.service_date ||
+    row.session_date ||
+    row.date ||
+    row.attendance_date ||
+    new Date().toISOString().split('T')[0];
+
+  return {
+    id: row.id,
+    churchId: row.church_id,
+    name: row.name || row.title || row.session_name || 'Sunday Morning Service',
+    date: String(rawDate).split('T')[0],
+    startTime: row.start_time ? String(row.start_time).slice(0, 5) : '08:00',
+    doorsOpenTime: row.doors_open_time ? String(row.doors_open_time).slice(0, 5) : '07:00',
+    location: row.location || 'Main Sanctuary',
+    targetAttendance: typeof row.target_attendance === 'number' ? row.target_attendance : 50,
+  };
+}
+
+function mapDbAttendanceToRecord(row: {
+  id: string;
+  church_id: string;
+  member_id: string;
+  session_id: string;
+  group_id?: string | null;
+  member_name?: string | null;
+  member_code?: string | null;
+  group_name?: string | null;
+  attendance_date?: string | null;
+  date?: string | null;
+  check_in_timestamp?: string | null;
+  check_in_time_formatted?: string | null;
+  arrival_difference_minutes?: number | null;
+  punctuality_status?: string | null;
+  check_in_method?: string | null;
+  noted?: string | null;
+  notes?: string | null;
+  created_at?: string | null;
+}): AttendanceRecord {
+  const rawDate =
+    row.attendance_date || row.date || row.created_at || new Date().toISOString().split('T')[0];
+  const punctualityStatus = VALID_PUNCTUALITY_STATUSES.includes(
+    row.punctuality_status as PunctualityStatus
+  )
+    ? (row.punctuality_status as PunctualityStatus)
+    : 'on-time';
+  const checkInMethod = VALID_CHECKIN_METHODS.includes(
+    row.check_in_method as AttendanceRecord['checkInMethod']
+  )
+    ? (row.check_in_method as AttendanceRecord['checkInMethod'])
+    : 'Usher Station';
+
+  return {
+    id: row.id,
+    churchId: row.church_id,
+    memberId: row.member_id,
+    memberName: row.member_name || '',
+    memberCode: row.member_code || '',
+    groupId: row.group_id || 'general',
+    groupName: row.group_name || 'General Congregation',
+    sessionId: row.session_id,
+    date: String(rawDate).split('T')[0],
+    checkInTimestamp: row.check_in_timestamp || row.created_at || new Date().toISOString(),
+    checkInTimeFormatted: row.check_in_time_formatted || '',
+    arrivalDifferenceMinutes:
+      typeof row.arrival_difference_minutes === 'number'
+        ? row.arrival_difference_minutes
+        : Number(row.arrival_difference_minutes || 0),
+    punctualityStatus,
+    checkInMethod,
+    notes: row.noted ?? row.notes ?? '',
+  };
+}
+
+function extractMissingColumnName(message: string): string | null {
+  const cacheMatch = message.match(/Could not find the '([^']+)' column/i);
+  if (cacheMatch) return cacheMatch[1];
+  const pgMatch = message.match(/column "([^"]+)" (?:of relation "[^"]+" )?does not exist/i);
+  if (pgMatch) return pgMatch[1];
+  return null;
 }
 
 function slugify(value: string): string {
@@ -507,6 +920,48 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
   };
 
+  // Legacy localStorage section catalog (read only for verified migration into Supabase)
+  const readLegacyLocalSectionsForChurch = useCallback((churchId: string): CustomMemberSection[] => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.MEMBER_SECTIONS);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      if (!parsed || typeof parsed !== 'object') return [];
+      const list = (parsed as Record<string, unknown>)[churchId];
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter((item): item is CustomMemberSection => Boolean(item && typeof item === 'object' && 'name' in item))
+        .map((item) => ({
+          id: typeof item.id === 'string' ? item.id : '',
+          name: String(item.name || '').trim(),
+          options: Array.isArray(item.options)
+            ? item.options.map((o) => String(o || '').trim()).filter(Boolean)
+            : [],
+        }))
+        .filter((item) => Boolean(item.name));
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const clearLegacyLocalSectionsForChurch = useCallback((churchId: string) => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.MEMBER_SECTIONS);
+      if (!saved) return;
+      const parsed = JSON.parse(saved);
+      if (!parsed || typeof parsed !== 'object') return;
+      if (!(churchId in parsed)) return;
+      delete (parsed as Record<string, unknown>)[churchId];
+      if (Object.keys(parsed as Record<string, unknown>).length === 0) {
+        localStorage.removeItem(STORAGE_KEYS.MEMBER_SECTIONS);
+      } else {
+        localStorage.setItem(STORAGE_KEYS.MEMBER_SECTIONS, JSON.stringify(parsed));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   // Platform & Multi-Church State
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.PLATFORM_SETTINGS);
@@ -607,25 +1062,59 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const [dbServiceGroups, setDbServiceGroups] = useState<ServiceGroup[]>([]);
   const [dbMembers, setDbMembers] = useState<ChurchMember[]>([]);
+  const [dbMemberSections, setDbMemberSections] = useState<Array<{ id: string; churchId: string; name: string; createdAt?: string }>>([]);
+  const [dbMemberSectionOptions, setDbMemberSectionOptions] = useState<CustomMemberSectionOption[]>([]);
+  const [dbMemberSectionAssignments, setDbMemberSectionAssignments] = useState<MemberSectionAssignment[]>([]);
+  const [dbServiceSessions, setDbServiceSessions] = useState<ServiceSession[]>([]);
+  const [dbAttendanceRecords, setDbAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [isMembersLoading, setIsMembersLoading] = useState<boolean>(false);
   const [membersError, setMembersError] = useState<string | null>(null);
+  const [isSectionsLoading, setIsSectionsLoading] = useState<boolean>(false);
+  const [sectionsError, setSectionsError] = useState<string | null>(null);
+  const [isAttendanceLoading, setIsAttendanceLoading] = useState<boolean>(false);
+  const [attendanceError, setAttendanceError] = useState<string | null>(null);
   const membersRef = useRef<ChurchMember[]>([]);
+  const serviceGroupsRef = useRef<ServiceGroup[]>([]);
+  const memberSectionsRef = useRef<Array<{ id: string; churchId: string; name: string; createdAt?: string }>>([]);
+  const memberSectionOptionsRef = useRef<CustomMemberSectionOption[]>([]);
+  const memberSectionAssignmentsRef = useRef<MemberSectionAssignment[]>([]);
+  const serviceSessionsRef = useRef<ServiceSession[]>([]);
+  const attendanceRecordsRef = useRef<AttendanceRecord[]>([]);
+  const sessionEnsurePromiseRef = useRef<Map<string, Promise<ServiceSession | null>>>(new Map());
+  const migrationInFlightRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     membersRef.current = dbMembers;
   }, [dbMembers]);
+  useEffect(() => {
+    serviceGroupsRef.current = dbServiceGroups;
+  }, [dbServiceGroups]);
+  useEffect(() => {
+    memberSectionsRef.current = dbMemberSections;
+  }, [dbMemberSections]);
+  useEffect(() => {
+    memberSectionOptionsRef.current = dbMemberSectionOptions;
+  }, [dbMemberSectionOptions]);
+  useEffect(() => {
+    memberSectionAssignmentsRef.current = dbMemberSectionAssignments;
+  }, [dbMemberSectionAssignments]);
+  useEffect(() => {
+    serviceSessionsRef.current = dbServiceSessions;
+  }, [dbServiceSessions]);
+  useEffect(() => {
+    attendanceRecordsRef.current = dbAttendanceRecords;
+  }, [dbAttendanceRecords]);
 
   const [allSessions, setAllSessions] = useState<ServiceSession[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.SESSIONS);
-    return saved ? JSON.parse(saved) : INITIAL_SESSIONS;
+    return INITIAL_SESSIONS;
   });
 
   const [currentSessionId, setCurrentSessionId] = useState<string>(() => {
-    return localStorage.getItem(STORAGE_KEYS.SESSION_ID) || INITIAL_SESSIONS[0].id;
+    const saved = localStorage.getItem(STORAGE_KEYS.SESSION_ID);
+    return saved && UUID_REGEX.test(saved) ? saved : '';
   });
 
   const [allAttendanceRecords, setAllAttendanceRecords] = useState<AttendanceRecord[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ATTENDANCE);
-    return saved ? JSON.parse(saved) : getInitialAttendanceRecords();
+    return [];
   });
 
   const [aiReport, setAiReport] = useState<AIInsightReport | null>(() => {
@@ -657,30 +1146,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [pendingRegistration]);
 
   const ensureWorkspaceSeedContainers = useCallback((workspace: ChurchWorkspace) => {
-    const today = new Date().toISOString().split('T')[0];
-
     setChurches(prev => {
       const exists = prev.some(c => c.id === workspace.id);
       if (exists) {
         return prev.map(c => (c.id === workspace.id ? { ...c, ...workspace } : c));
       }
       return [...prev, workspace];
-    });
-
-    setAllSessions(prev => {
-      if (prev.some(s => s.churchId === workspace.id)) return prev;
-      const timings = workspace.serviceTimings || [];
-      const starterSessions: ServiceSession[] = timings.map((timing, idx) => ({
-        id: `session-${workspace.slug}-${today}-${idx + 1}`,
-        churchId: workspace.id,
-        name: timing.label,
-        date: today,
-        startTime: timing.startTime,
-        doorsOpenTime: timing.doorsOpenTime,
-        location: timing.location || workspace.location || 'Main Sanctuary',
-        targetAttendance: 50,
-      }));
-      return [...starterSessions, ...prev];
     });
   }, []);
 
@@ -748,7 +1219,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         let superAdminChurchIds: string[] = [];
 
         if (isPlatformSuperAdmin) {
-          const [churchesRes, membersRes, groupsRes] = await Promise.all([
+          const [churchesRes, membersRes, groupsRes, sessionsRes, attendanceRes] = await Promise.all([
             supabase
               .from('churches')
               .select(
@@ -756,6 +1227,8 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
               ),
             supabase.from('members').select(MEMBER_SELECT_COLUMNS),
             supabase.from('service_groups').select('*'),
+            supabase.from('service_sessions').select('*'),
+            supabase.from('attendance_records').select('*'),
           ]);
 
           const allDbChurches = churchesRes.data;
@@ -770,6 +1243,8 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           }
           setAllMembers((membersRes.data || []).map(mapDbMemberToChurchMember));
           setAllGroups((groupsRes.data || []).map(mapDbGroupToServiceGroup));
+          setAllSessions((sessionsRes.data || []).map(mapDbSessionToServiceSession));
+          setAllAttendanceRecords((attendanceRes.data || []).map(mapDbAttendanceToRecord));
           setAuthorizedChurch(null);
         } else if (activeMembershipRow && rawMemberships.length === 1) {
           const { data: churchRow, error: churchError } = await supabase
@@ -996,13 +1471,26 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     localStorage.removeItem(STORAGE_KEYS.PENDING_VERIFICATION);
     localStorage.removeItem(STORAGE_KEYS.MEMBERS);
     localStorage.removeItem(STORAGE_KEYS.GROUPS);
+    localStorage.removeItem(STORAGE_KEYS.SESSIONS);
+    localStorage.removeItem(STORAGE_KEYS.ATTENDANCE);
 
     if (!isSupabaseConfigured || !supabase) {
       setAuthUser(null);
       setAuthorizedChurch(null);
       setDbMembers([]);
       setDbServiceGroups([]);
+      setDbMemberSections([]);
+      setDbMemberSectionOptions([]);
+      setDbMemberSectionAssignments([]);
+      setDbServiceSessions([]);
+      setDbAttendanceRecords([]);
       membersRef.current = [];
+      serviceGroupsRef.current = [];
+      memberSectionsRef.current = [];
+      memberSectionOptionsRef.current = [];
+      memberSectionAssignmentsRef.current = [];
+      serviceSessionsRef.current = [];
+      attendanceRecordsRef.current = [];
       setIsAuthLoading(false);
       return;
     }
@@ -1017,8 +1505,21 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setAuthContextError(null);
         setDbMembers([]);
         setDbServiceGroups([]);
+        setDbMemberSections([]);
+        setDbMemberSectionOptions([]);
+        setDbMemberSectionAssignments([]);
+        setDbServiceSessions([]);
+        setDbAttendanceRecords([]);
         membersRef.current = [];
+        serviceGroupsRef.current = [];
+        memberSectionsRef.current = [];
+        memberSectionOptionsRef.current = [];
+        memberSectionAssignmentsRef.current = [];
+        serviceSessionsRef.current = [];
+        attendanceRecordsRef.current = [];
         setMembersError(null);
+        setSectionsError(null);
+        setAttendanceError(null);
         setIsAuthLoading(false);
         return;
       }
@@ -1076,11 +1577,27 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setAuthContextError(null);
         setDbMembers([]);
         setDbServiceGroups([]);
+        setDbMemberSections([]);
+        setDbMemberSectionOptions([]);
+        setDbMemberSectionAssignments([]);
+        setDbServiceSessions([]);
+        setDbAttendanceRecords([]);
         membersRef.current = [];
+        serviceGroupsRef.current = [];
+        memberSectionsRef.current = [];
+        memberSectionOptionsRef.current = [];
+        memberSectionAssignmentsRef.current = [];
+        serviceSessionsRef.current = [];
+        attendanceRecordsRef.current = [];
         setMembersError(null);
+        setSectionsError(null);
+        setAttendanceError(null);
         setAllMembers([]);
         setAllGroups([]);
+        setAllSessions([]);
+        setAllAttendanceRecords([]);
         localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+        localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
         setIsAuthLoading(false);
       } else {
         void syncSession(session);
@@ -1110,16 +1627,10 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [allOfficers]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(allSessions));
-  }, [allSessions]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.SESSION_ID, currentSessionId);
+    if (currentSessionId && UUID_REGEX.test(currentSessionId)) {
+      localStorage.setItem(STORAGE_KEYS.SESSION_ID, currentSessionId);
+    }
   }, [currentSessionId]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(allAttendanceRecords));
-  }, [allAttendanceRecords]);
 
   useEffect(() => {
     if (aiReport) {
@@ -1181,66 +1692,1061 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return null;
   }, [authUser, activeChurch, authorizedChurch]);
 
-  const fetchChurchWorkspaceDirectory = useCallback(async (churchId: string | null) => {
-    if (!churchId || !UUID_REGEX.test(churchId) || !isSupabaseConfigured || !supabase) {
-      setDbMembers([]);
-      setDbServiceGroups([]);
-      membersRef.current = [];
-      setMembersError(null);
-      setIsMembersLoading(false);
-      return;
-    }
-
-    setIsMembersLoading(true);
-    setMembersError(null);
-
-    try {
-      const [groupsRes, membersRes] = await Promise.all([
-        supabase
-          .from('service_groups')
-          .select('*')
-          .eq('church_id', churchId)
-          .order('name', { ascending: true }),
-        supabase
-          .from('members')
-          .select(MEMBER_SELECT_COLUMNS)
-          .eq('church_id', churchId)
-          .order('full_name', { ascending: true }),
-      ]);
-
-      if (groupsRes.error) {
-        console.error('[Supabase] Failed to fetch service_groups:', groupsRes.error.message);
+  const insertServiceSessionInSupabase = useCallback(
+    async (
+      churchId: string,
+      sessionData: Omit<ServiceSession, 'id' | 'churchId'>
+    ): Promise<{ success: boolean; session?: ServiceSession; message: string }> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
       }
 
-      if (membersRes.error) {
-        console.error('[Supabase] Failed to fetch members:', membersRes.error.message);
-        setMembersError(membersRes.error.message);
+      const resolvedName = sessionData.name.trim() || 'Sunday Morning Service';
+      const resolvedDate = sessionData.date || new Date().toISOString().split('T')[0];
+
+      const payload: Record<string, unknown> = {
+        church_id: churchId,
+        name: resolvedName,
+        service_date: resolvedDate,
+        start_time: sessionData.startTime || '08:00',
+        doors_open_time: sessionData.doorsOpenTime || '07:00',
+        location: sessionData.location?.trim() || 'Main Sanctuary',
+        target_attendance: Number(sessionData.targetAttendance) || 50,
+      };
+
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const { data, error } = await supabase
+          .from('service_sessions')
+          .insert(payload)
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const mapped = mapDbSessionToServiceSession(data);
+          setDbServiceSessions((prev) => {
+            if (prev.some((s) => s.id === mapped.id)) return prev;
+            const next = [mapped, ...prev].sort((a, b) =>
+              `${b.date} ${b.startTime}`.localeCompare(`${a.date} ${a.startTime}`)
+            );
+            serviceSessionsRef.current = next;
+            return next;
+          });
+          setCurrentSessionId(mapped.id);
+          return {
+            success: true,
+            session: mapped,
+            message: `Session "${mapped.name}" created.`,
+          };
+        }
+
+        const errMsg = error?.message || 'Unable to create service session in Supabase.';
+        const missingCol = extractMissingColumnName(errMsg);
+        if (missingCol) {
+          if (missingCol === 'service_date' && 'service_date' in payload) {
+            payload.session_date = payload.service_date;
+            delete payload.service_date;
+            continue;
+          }
+          if (missingCol === 'session_date' && 'session_date' in payload) {
+            payload.date = payload.session_date;
+            delete payload.session_date;
+            continue;
+          }
+          if (missingCol === 'name' && 'name' in payload) {
+            payload.title = payload.name;
+            delete payload.name;
+            continue;
+          }
+          if (missingCol === 'title' && 'title' in payload) {
+            payload.session_name = payload.title;
+            delete payload.title;
+            continue;
+          }
+          if (missingCol in payload && missingCol !== 'church_id') {
+            delete payload[missingCol];
+            continue;
+          }
+        }
+
+        const notNullMatch = errMsg.match(/null value in column "([^"]+)"/i);
+        if (notNullMatch) {
+          const nullCol = notNullMatch[1];
+          if (
+            (nullCol === 'service_date' || nullCol === 'session_date' || nullCol === 'date') &&
+            !(nullCol in payload)
+          ) {
+            payload[nullCol] = resolvedDate;
+            continue;
+          }
+          if (
+            (nullCol === 'name' || nullCol === 'title' || nullCol === 'session_name') &&
+            !(nullCol in payload)
+          ) {
+            payload[nullCol] = resolvedName;
+            continue;
+          }
+        }
+
+        console.error('[Supabase] Failed to insert service_sessions row:', errMsg);
+        return { success: false, message: errMsg };
+      }
+
+      return { success: false, message: 'Unable to create service session in Supabase.' };
+    },
+    []
+  );
+
+  const ensureDefaultSessionForChurch = useCallback(
+    async (
+      churchId: string,
+      preferredSeed?: Partial<Omit<ServiceSession, 'id' | 'churchId'>>
+    ): Promise<{ success: boolean; session?: ServiceSession; message: string }> => {
+      if (!churchId || !UUID_REGEX.test(churchId) || !isSupabaseConfigured || !supabase) {
+        return { success: false, message: 'No valid Supabase church workspace selected.' };
+      }
+
+      const today = preferredSeed?.date || new Date().toISOString().split('T')[0];
+      const existingInRef = serviceSessionsRef.current.find(
+        (s) => s.churchId === churchId && UUID_REGEX.test(s.id) && s.date === today
+      );
+      if (existingInRef) {
+        return { success: true, session: existingInRef, message: 'Active session ready.' };
+      }
+
+      const lockKey = `${churchId}:${today}`;
+      const inflight = sessionEnsurePromiseRef.current.get(lockKey);
+      if (inflight) {
+        const awaited = await inflight;
+        if (awaited) {
+          return { success: true, session: awaited, message: 'Active session ready.' };
+        }
+      }
+
+      const promise = (async (): Promise<ServiceSession | null> => {
+        const { data: existingRows, error: fetchErr } = await supabase
+          .from('service_sessions')
+          .select('*')
+          .eq('church_id', churchId);
+
+        if (!fetchErr && existingRows && existingRows.length > 0) {
+          const mapped = existingRows
+            .map(mapDbSessionToServiceSession)
+            .sort((a, b) => `${b.date} ${b.startTime}`.localeCompare(`${a.date} ${a.startTime}`));
+          setDbServiceSessions(mapped);
+          serviceSessionsRef.current = mapped;
+
+          const todayExisting = mapped.find((s) => s.date === today) || mapped[0];
+          setCurrentSessionId((prev) =>
+            prev && mapped.some((s) => s.id === prev) ? prev : todayExisting.id
+          );
+          return todayExisting;
+        }
+
+        const primaryTiming =
+          authorizedChurch?.id === churchId
+            ? authorizedChurch.serviceTimings?.find((t) => t.isPrimary) ||
+              authorizedChurch.serviceTimings?.[0]
+            : undefined;
+
+        const insertRes = await insertServiceSessionInSupabase(churchId, {
+          name: preferredSeed?.name || primaryTiming?.label || 'Sunday Morning Worship Service',
+          date: today,
+          startTime:
+            preferredSeed?.startTime ||
+            primaryTiming?.startTime ||
+            authorizedChurch?.defaultServiceStartTime ||
+            '08:00',
+          doorsOpenTime:
+            preferredSeed?.doorsOpenTime ||
+            primaryTiming?.doorsOpenTime ||
+            authorizedChurch?.defaultDoorsOpenTime ||
+            '07:00',
+          location:
+            preferredSeed?.location ||
+            primaryTiming?.location ||
+            authorizedChurch?.location ||
+            'Main Sanctuary',
+          targetAttendance:
+            preferredSeed?.targetAttendance ||
+            Math.max(membersRef.current.filter((m) => m.isActive).length, 50),
+        });
+
+        return insertRes.success && insertRes.session ? insertRes.session : null;
+      })();
+
+      sessionEnsurePromiseRef.current.set(lockKey, promise);
+      try {
+        const createdOrFound = await promise;
+        if (createdOrFound) {
+          return { success: true, session: createdOrFound, message: 'Active session ready.' };
+        }
+        return {
+          success: false,
+          message: 'Unable to initialize an active service session in Supabase.',
+        };
+      } finally {
+        sessionEnsurePromiseRef.current.delete(lockKey);
+      }
+    },
+    [authorizedChurch, insertServiceSessionInSupabase]
+  );
+
+  const canManageChurchId = useCallback(
+    (churchId: string): boolean => {
+      if (!authUser) return false;
+      if (authUser.isPlatformSuperAdmin) return true;
+      return Boolean(
+        authUser.role === 'church_admin' &&
+          authUser.membership?.status === 'active' &&
+          authorizedChurch?.status !== 'suspended' &&
+          authUser.membership.churchId === churchId
+      );
+    },
+    [authUser, authorizedChurch]
+  );
+
+  const canManageChurchIdRef = useRef(canManageChurchId);
+  useEffect(() => {
+    canManageChurchIdRef.current = canManageChurchId;
+  }, [canManageChurchId]);
+
+  const mapDbSectionRow = (row: Record<string, unknown>): {
+    id: string;
+    churchId: string;
+    name: string;
+    createdAt?: string;
+  } => ({
+    id: String(row.id || ''),
+    churchId: String(row.church_id || ''),
+    name: String(row.name ?? row.title ?? '').trim(),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
+  });
+
+  const mapDbSectionOptionRow = (
+    row: Record<string, unknown>,
+    fallbackChurchId = ''
+  ): CustomMemberSectionOption => ({
+    id: String(row.id || ''),
+    sectionId: String(row.section_id || ''),
+    churchId: String(row.church_id || fallbackChurchId || ''),
+    name: String(row.name ?? row.label ?? row.option_name ?? row.value ?? '').trim(),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
+  });
+
+  const mapDbAssignmentRow = (
+    row: Record<string, unknown>,
+    fallbackChurchId = ''
+  ): MemberSectionAssignment => ({
+    id: String(row.id || ''),
+    churchId: String(row.church_id || fallbackChurchId || ''),
+    memberId: String(row.member_id || ''),
+    sectionId: String(row.section_id || ''),
+    optionId: String(row.option_id || ''),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  });
+
+  const fetchSectionsOptionsAndAssignments = useCallback(
+    async (
+      churchId: string,
+      memberIds: string[]
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      sections: Array<{ id: string; churchId: string; name: string; createdAt?: string }>;
+      options: CustomMemberSectionOption[];
+      assignments: MemberSectionAssignment[];
+    }> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return {
+          ok: false,
+          error: supabaseConfigError || 'Supabase is not configured.',
+          sections: [],
+          options: [],
+          assignments: [],
+        };
+      }
+
+      const sectionsRes = await supabase
+        .from('church_member_sections')
+        .select('*')
+        .eq('church_id', churchId);
+
+      if (sectionsRes.error) {
+        return {
+          ok: false,
+          error: sectionsRes.error.message,
+          sections: [],
+          options: [],
+          assignments: [],
+        };
+      }
+
+      const sections = (sectionsRes.data || [])
+        .map((r) => mapDbSectionRow(r as Record<string, unknown>))
+        .filter((s) => s.id && s.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const sectionIds = sections.map((s) => s.id);
+
+      let optionsRes = await supabase
+        .from('church_member_section_options')
+        .select('*')
+        .eq('church_id', churchId);
+
+      if (
+        optionsRes.error &&
+        /column .*church_id.* does not exist|schema cache/i.test(optionsRes.error.message)
+      ) {
+        if (sectionIds.length > 0) {
+          optionsRes = await supabase
+            .from('church_member_section_options')
+            .select('*')
+            .in('section_id', sectionIds);
+        }
+      }
+
+      if (
+        optionsRes.error &&
+        !(
+          sectionIds.length === 0 &&
+          /column .*church_id.* does not exist|schema cache/i.test(optionsRes.error.message)
+        )
+      ) {
+        return {
+          ok: false,
+          error: optionsRes.error.message,
+          sections,
+          options: [],
+          assignments: [],
+        };
+      }
+      const optionsData = (
+        optionsRes.error ? [] : optionsRes.data || []
+      ) as Record<string, unknown>[];
+      const options = optionsData
+        .map((r) => mapDbSectionOptionRow(r, churchId))
+        .filter((o) => o.id && o.sectionId && o.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      let assignmentsRes = await supabase
+        .from('member_section_assignments')
+        .select('*')
+        .eq('church_id', churchId);
+
+      if (
+        assignmentsRes.error &&
+        /column .*church_id.* does not exist|schema cache/i.test(assignmentsRes.error.message)
+      ) {
+        if (memberIds.length > 0) {
+          assignmentsRes = await supabase
+            .from('member_section_assignments')
+            .select('*')
+            .in('member_id', memberIds);
+        }
+      }
+
+      if (
+        assignmentsRes.error &&
+        !(
+          memberIds.length === 0 &&
+          /column .*church_id.* does not exist|schema cache/i.test(assignmentsRes.error.message)
+        )
+      ) {
+        return {
+          ok: false,
+          error: assignmentsRes.error.message,
+          sections,
+          options,
+          assignments: [],
+        };
+      }
+
+      const assignmentsData = (
+        assignmentsRes.error ? [] : assignmentsRes.data || []
+      ) as Record<string, unknown>[];
+      const assignments = assignmentsData
+        .map((r) => mapDbAssignmentRow(r, churchId))
+        .filter((a) => a.id && a.memberId && a.sectionId && a.optionId);
+
+      return { ok: true, sections, options, assignments };
+    },
+    []
+  );
+
+  const insertSectionRowInSupabase = useCallback(
+    async (
+      churchId: string,
+      cleanName: string
+    ): Promise<{
+      ok: boolean;
+      section?: { id: string; churchId: string; name: string; createdAt?: string };
+      error?: string;
+    }> => {
+      if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+
+      const payload: Record<string, unknown> = {
+        church_id: churchId,
+        name: cleanName,
+      };
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const res = await supabase
+          .from('church_member_sections')
+          .insert(payload)
+          .select('*')
+          .single();
+
+        if (!res.error && res.data) {
+          return { ok: true, section: mapDbSectionRow(res.data as Record<string, unknown>) };
+        }
+
+        const msg = res.error?.message || 'Unable to create member section.';
+        if (res.error?.code === '23505' || /duplicate key|unique constraint/i.test(msg)) {
+          const existingRes = await supabase
+            .from('church_member_sections')
+            .select('*')
+            .eq('church_id', churchId);
+          const match = (existingRes.data || [])
+            .map((r) => mapDbSectionRow(r as Record<string, unknown>))
+            .find((s) => s.name.toLowerCase() === cleanName.toLowerCase());
+          if (match) return { ok: true, section: match };
+        }
+
+        const missingCol = extractMissingColumnName(msg);
+        if (missingCol === 'name' && 'name' in payload) {
+          payload.title = payload.name;
+          delete payload.name;
+          continue;
+        }
+        const notNullCol = msg.match(/null value in column "([^"]+)"/i)?.[1];
+        if (notNullCol === 'slug' && !('slug' in payload)) {
+          payload.slug = slugify(cleanName);
+          continue;
+        }
+        return { ok: false, error: msg };
+      }
+
+      return { ok: false, error: 'Unable to create member section.' };
+    },
+    []
+  );
+
+  const insertSectionOptionRowInSupabase = useCallback(
+    async (
+      churchId: string,
+      sectionId: string,
+      cleanOptionName: string
+    ): Promise<{
+      ok: boolean;
+      option?: CustomMemberSectionOption;
+      error?: string;
+    }> => {
+      if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+
+      const payload: Record<string, unknown> = {
+        church_id: churchId,
+        section_id: sectionId,
+        name: cleanOptionName,
+      };
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const res = await supabase
+          .from('church_member_section_options')
+          .insert(payload)
+          .select('*')
+          .single();
+
+        if (!res.error && res.data) {
+          return {
+            ok: true,
+            option: mapDbSectionOptionRow(res.data as Record<string, unknown>, churchId),
+          };
+        }
+
+        const msg = res.error?.message || 'Unable to create section option.';
+        if (res.error?.code === '23505' || /duplicate key|unique constraint/i.test(msg)) {
+          const existingRes = await supabase
+            .from('church_member_section_options')
+            .select('*')
+            .eq('section_id', sectionId);
+          const match = (existingRes.data || [])
+            .map((r) => mapDbSectionOptionRow(r as Record<string, unknown>, churchId))
+            .find((o) => o.name.toLowerCase() === cleanOptionName.toLowerCase());
+          if (match) return { ok: true, option: match };
+        }
+
+        const missingCol = extractMissingColumnName(msg);
+        if (missingCol === 'church_id' && 'church_id' in payload) {
+          delete payload.church_id;
+          continue;
+        }
+        if (missingCol === 'name' && 'name' in payload) {
+          payload.label = payload.name;
+          delete payload.name;
+          continue;
+        }
+        if (missingCol === 'label' && 'label' in payload) {
+          payload.option_name = payload.label;
+          delete payload.label;
+          continue;
+        }
+        if (missingCol === 'option_name' && 'option_name' in payload) {
+          payload.value = payload.option_name;
+          delete payload.option_name;
+          continue;
+        }
+        const notNullCol = msg.match(/null value in column "([^"]+)"/i)?.[1];
+        if (notNullCol === 'slug' && !('slug' in payload)) {
+          payload.slug = slugify(cleanOptionName);
+          continue;
+        }
+        return { ok: false, error: msg };
+      }
+
+      return { ok: false, error: 'Unable to create section option.' };
+    },
+    []
+  );
+
+  const upsertSingleAssignmentInSupabase = useCallback(
+    async (
+      churchId: string,
+      memberId: string,
+      sectionId: string,
+      optionId: string,
+      existingAssignment?: MemberSectionAssignment
+    ): Promise<{ ok: boolean; assignment?: MemberSectionAssignment; error?: string }> => {
+      if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+
+      if (existingAssignment) {
+        if (existingAssignment.optionId === optionId) {
+          return { ok: true, assignment: existingAssignment };
+        }
+        let updRes = await supabase
+          .from('member_section_assignments')
+          .update({ option_id: optionId, updated_at: new Date().toISOString() })
+          .eq('id', existingAssignment.id)
+          .eq('church_id', churchId)
+          .select('*')
+          .single();
+
+        if (
+          updRes.error &&
+          /column .*(church_id|updated_at).* does not exist|schema cache/i.test(updRes.error.message)
+        ) {
+          updRes = await supabase
+            .from('member_section_assignments')
+            .update({ option_id: optionId })
+            .eq('id', existingAssignment.id)
+            .select('*')
+            .single();
+        }
+        if (!updRes.error && updRes.data) {
+          return {
+            ok: true,
+            assignment: mapDbAssignmentRow(updRes.data as Record<string, unknown>, churchId),
+          };
+        }
+        return { ok: false, error: updRes.error?.message || 'Unable to update assignment.' };
+      }
+
+      const payload: Record<string, unknown> = {
+        church_id: churchId,
+        member_id: memberId,
+        section_id: sectionId,
+        option_id: optionId,
+      };
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const insRes = await supabase
+          .from('member_section_assignments')
+          .insert(payload)
+          .select('*')
+          .single();
+
+        if (!insRes.error && insRes.data) {
+          return {
+            ok: true,
+            assignment: mapDbAssignmentRow(insRes.data as Record<string, unknown>, churchId),
+          };
+        }
+
+        const msg = insRes.error?.message || 'Unable to save section assignment.';
+        if (insRes.error?.code === '23505' || /duplicate key|unique constraint/i.test(msg)) {
+          const existingRes = await supabase
+            .from('member_section_assignments')
+            .select('*')
+            .eq('member_id', memberId)
+            .eq('section_id', sectionId)
+            .maybeSingle();
+          if (existingRes.data) {
+            const existingMapped = mapDbAssignmentRow(
+              existingRes.data as Record<string, unknown>,
+              churchId
+            );
+            const upd = await supabase
+              .from('member_section_assignments')
+              .update({ option_id: optionId })
+              .eq('id', existingMapped.id)
+              .select('*')
+              .single();
+            if (!upd.error && upd.data) {
+              return {
+                ok: true,
+                assignment: mapDbAssignmentRow(upd.data as Record<string, unknown>, churchId),
+              };
+            }
+          }
+        }
+
+        const missingCol = extractMissingColumnName(msg);
+        if (missingCol === 'church_id' && 'church_id' in payload) {
+          delete payload.church_id;
+          continue;
+        }
+        return { ok: false, error: msg };
+      }
+
+      return { ok: false, error: 'Unable to save section assignment.' };
+    },
+    []
+  );
+
+  const runIdempotentLegacyMigration = useCallback(
+    async (
+      churchId: string,
+      rawMemberRows: Array<Record<string, unknown>>,
+      initialSections: Array<{ id: string; churchId: string; name: string; createdAt?: string }>,
+      initialOptions: CustomMemberSectionOption[],
+      initialAssignments: MemberSectionAssignment[]
+    ): Promise<boolean> => {
+      if (!supabase || !canManageChurchIdRef.current(churchId)) return false;
+      if (migrationInFlightRef.current.has(churchId)) return false;
+      migrationInFlightRef.current.add(churchId);
+
+      try {
+        let didMutateSupabase = false;
+        const workingSections = [...initialSections];
+        const workingOptions = [...initialOptions];
+        const workingAssignments = [...initialAssignments];
+
+        const ensureWorkingSection = async (
+          rawSecName: string
+        ): Promise<{ id: string; churchId: string; name: string; createdAt?: string } | null> => {
+          const cleanName = sanitizeSectionToken(rawSecName);
+          if (!cleanName) return null;
+          const existing = workingSections.find(
+            (s) => s.name.toLowerCase() === cleanName.toLowerCase()
+          );
+          if (existing) return existing;
+          const created = await insertSectionRowInSupabase(churchId, cleanName);
+          if (created.ok && created.section) {
+            workingSections.push(created.section);
+            didMutateSupabase = true;
+            return created.section;
+          }
+          return null;
+        };
+
+        const ensureWorkingOption = async (
+          sectionId: string,
+          rawOptName: string
+        ): Promise<CustomMemberSectionOption | null> => {
+          const cleanOpt = sanitizeSectionToken(rawOptName);
+          if (!cleanOpt) return null;
+          const existing = workingOptions.find(
+            (o) => o.sectionId === sectionId && o.name.toLowerCase() === cleanOpt.toLowerCase()
+          );
+          if (existing) return existing;
+          const created = await insertSectionOptionRowInSupabase(churchId, sectionId, cleanOpt);
+          if (created.ok && created.option) {
+            workingOptions.push(created.option);
+            didMutateSupabase = true;
+            return created.option;
+          }
+          return null;
+        };
+
+        // 1. Migrate legacy localStorage section definitions & unused options (church-scoped)
+        const legacyLocalSections = readLegacyLocalSectionsForChurch(churchId);
+        if (legacyLocalSections.length > 0) {
+          for (const legacySec of legacyLocalSections) {
+            const sec = await ensureWorkingSection(legacySec.name);
+            if (!sec) continue;
+            for (const legacyOpt of legacySec.options) {
+              await ensureWorkingOption(sec.id, legacyOpt);
+            }
+          }
+
+          // Verify against Supabase before clearing localStorage for this church
+          const verifyFetch = await fetchSectionsOptionsAndAssignments(
+            churchId,
+            rawMemberRows.map((r) => String(r.id || '')).filter(Boolean)
+          );
+          if (verifyFetch.ok) {
+            const allLocalVerified = legacyLocalSections.every((legacySec) => {
+              const cleanSecName = sanitizeSectionToken(legacySec.name);
+              if (!cleanSecName) return true;
+              const dbSec = verifyFetch.sections.find(
+                (s) => s.name.toLowerCase() === cleanSecName.toLowerCase()
+              );
+              if (!dbSec) return false;
+              return legacySec.options.every((opt) => {
+                const cleanOpt = sanitizeSectionToken(opt);
+                if (!cleanOpt) return true;
+                return verifyFetch.options.some(
+                  (o) =>
+                    o.sectionId === dbSec.id && o.name.toLowerCase() === cleanOpt.toLowerCase()
+                );
+              });
+            });
+
+            if (allLocalVerified) {
+              clearLegacyLocalSectionsForChurch(churchId);
+            }
+          }
+        }
+
+        // 2. Migrate legacy [DOB: YYYY-MM-DD] and [Section: Name = Option] from members.notes
+        for (const row of rawMemberRows) {
+          const memberId = String(row.id || '');
+          if (!memberId) continue;
+          const rawNotes = typeof row.notes === 'string' ? row.notes : null;
+          if (!rawNotes) continue;
+
+          const decoded = decodeMemberMeta(
+            typeof row.phone === 'string' ? row.phone : null,
+            rawNotes
+          );
+          if (!decoded.hasLegacyDobTag && !decoded.hasLegacySectionTags) continue;
+
+          const existingDbDob = normalizeIsoDate(
+            typeof row.date_of_birth === 'string' ? row.date_of_birth : null
+          );
+          const legacyValidDob = normalizeIsoDate(decoded.dateOfBirth);
+
+          let dobMigratedOrAlreadyInDb = !decoded.hasLegacyDobTag || Boolean(existingDbDob);
+
+          if (!existingDbDob && legacyValidDob) {
+            const dobUpd = await supabase
+              .from('members')
+              .update({
+                date_of_birth: legacyValidDob,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', memberId)
+              .eq('church_id', churchId)
+              .select('id, date_of_birth')
+              .single();
+
+            if (!dobUpd.error && normalizeIsoDate(dobUpd.data?.date_of_birth) === legacyValidDob) {
+              dobMigratedOrAlreadyInDb = true;
+              didMutateSupabase = true;
+            }
+          }
+
+          let sectionsMigratedOrAlreadyInDb = true;
+          const sectionEntries = Object.entries(decoded.customSections);
+          const expectedSectionIds: string[] = [];
+
+          if (decoded.hasLegacySectionTags && sectionEntries.length > 0) {
+            for (const [secName, optName] of sectionEntries) {
+              const sec = await ensureWorkingSection(secName);
+              if (!sec) {
+                sectionsMigratedOrAlreadyInDb = false;
+                continue;
+              }
+              const opt = await ensureWorkingOption(sec.id, optName);
+              if (!opt) {
+                sectionsMigratedOrAlreadyInDb = false;
+                continue;
+              }
+              expectedSectionIds.push(sec.id);
+
+              const existingAssignment = workingAssignments.find(
+                (a) => a.memberId === memberId && a.sectionId === sec.id
+              );
+              if (!existingAssignment) {
+                const insertedAssign = await upsertSingleAssignmentInSupabase(
+                  churchId,
+                  memberId,
+                  sec.id,
+                  opt.id
+                );
+                if (insertedAssign.ok && insertedAssign.assignment) {
+                  workingAssignments.push(insertedAssign.assignment);
+                  didMutateSupabase = true;
+                } else {
+                  sectionsMigratedOrAlreadyInDb = false;
+                }
+              }
+            }
+
+            if (sectionsMigratedOrAlreadyInDb && expectedSectionIds.length > 0) {
+              // Verify in DB before cleaning legacy [Section: ...] lines from notes
+              const verifyAssignRes = await supabase
+                .from('member_section_assignments')
+                .select('section_id')
+                .eq('member_id', memberId);
+
+              if (verifyAssignRes.error) {
+                sectionsMigratedOrAlreadyInDb = false;
+              } else {
+                const dbSecIds = new Set(
+                  (verifyAssignRes.data || []).map((r) => String(r.section_id || ''))
+                );
+                if (!expectedSectionIds.every((sid) => dbSecIds.has(sid))) {
+                  sectionsMigratedOrAlreadyInDb = false;
+                }
+              }
+            }
+          }
+
+          // Clean ONLY verified legacy tags from members.notes, leaving ordinary notes & contact tags intact
+          if (
+            (decoded.hasLegacyDobTag && dobMigratedOrAlreadyInDb) ||
+            (decoded.hasLegacySectionTags && sectionsMigratedOrAlreadyInDb)
+          ) {
+            const cleanedNotes = stripVerifiedLegacyMetaFromNotes(rawNotes, {
+              stripDob: decoded.hasLegacyDobTag && dobMigratedOrAlreadyInDb,
+              stripSections: decoded.hasLegacySectionTags && sectionsMigratedOrAlreadyInDb,
+            });
+            if (cleanedNotes !== rawNotes) {
+              const notesUpd = await supabase
+                .from('members')
+                .update({
+                  notes: cleanedNotes,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', memberId)
+                .eq('church_id', churchId);
+              if (!notesUpd.error) {
+                didMutateSupabase = true;
+              }
+            }
+          }
+        }
+
+        return didMutateSupabase;
+      } catch (err) {
+        console.error('[Supabase Migration] Legacy metadata migration error:', err);
+        return false;
+      } finally {
+        migrationInFlightRef.current.delete(churchId);
+      }
+    },
+    [
+      clearLegacyLocalSectionsForChurch,
+      fetchSectionsOptionsAndAssignments,
+      insertSectionOptionRowInSupabase,
+      insertSectionRowInSupabase,
+      readLegacyLocalSectionsForChurch,
+      upsertSingleAssignmentInSupabase,
+    ]
+  );
+
+  const fetchChurchWorkspaceDirectory = useCallback(
+    async (churchId: string | null) => {
+      if (!churchId || !UUID_REGEX.test(churchId) || !isSupabaseConfigured || !supabase) {
+        setDbMembers([]);
+        setDbServiceGroups([]);
+        setDbMemberSections([]);
+        setDbMemberSectionOptions([]);
+        setDbMemberSectionAssignments([]);
+        setDbServiceSessions([]);
+        setDbAttendanceRecords([]);
+        membersRef.current = [];
+        serviceGroupsRef.current = [];
+        memberSectionsRef.current = [];
+        memberSectionOptionsRef.current = [];
+        memberSectionAssignmentsRef.current = [];
+        serviceSessionsRef.current = [];
+        attendanceRecordsRef.current = [];
+        setMembersError(null);
+        setSectionsError(null);
+        setAttendanceError(null);
+        setIsMembersLoading(false);
+        setIsSectionsLoading(false);
+        setIsAttendanceLoading(false);
+        return;
+      }
+
+      setIsMembersLoading(true);
+      setIsSectionsLoading(true);
+      setIsAttendanceLoading(true);
+      setMembersError(null);
+      setSectionsError(null);
+      setAttendanceError(null);
+
+      try {
+        const [groupsRes, membersRes, sessionsRes, attendanceRes] = await Promise.all([
+          supabase
+            .from('service_groups')
+            .select('*')
+            .eq('church_id', churchId)
+            .order('name', { ascending: true }),
+          supabase
+            .from('members')
+            .select(MEMBER_SELECT_COLUMNS)
+            .eq('church_id', churchId)
+            .order('full_name', { ascending: true }),
+          supabase.from('service_sessions').select('*').eq('church_id', churchId),
+          supabase
+            .from('attendance_records')
+            .select('*')
+            .eq('church_id', churchId)
+            .order('check_in_timestamp', { ascending: false }),
+        ]);
+
+        if (groupsRes.error) {
+          console.error('[Supabase] Failed to fetch service_groups:', groupsRes.error.message);
+        }
+
+        const rawMemberRows = (membersRes.data || []) as Array<Record<string, unknown>>;
+        const memberIds = rawMemberRows.map((r) => String(r.id || '')).filter(Boolean);
+
+        const sectionsBundle = await fetchSectionsOptionsAndAssignments(churchId, memberIds);
+        if (!sectionsBundle.ok) {
+          console.error('[Supabase] Failed to fetch custom sections:', sectionsBundle.error);
+          setSectionsError(sectionsBundle.error || 'Unable to load church sections.');
+        }
+
+        if (membersRes.error) {
+          console.error('[Supabase] Failed to fetch members:', membersRes.error.message);
+          setMembersError(membersRes.error.message);
+          setDbMembers([]);
+          membersRef.current = [];
+        } else {
+          let finalMemberRows = rawMemberRows;
+          let finalSections = sectionsBundle.sections;
+          let finalOptions = sectionsBundle.options;
+          let finalAssignments = sectionsBundle.assignments;
+
+          // Run safe idempotent migration ONLY for authorized Church Admins / Super Admins
+          if (sectionsBundle.ok && canManageChurchIdRef.current(churchId)) {
+            const mutated = await runIdempotentLegacyMigration(
+              churchId,
+              rawMemberRows,
+              sectionsBundle.sections,
+              sectionsBundle.options,
+              sectionsBundle.assignments
+            );
+            if (mutated) {
+              const [refreshedMembersRes, refreshedSectionsBundle] = await Promise.all([
+                supabase
+                  .from('members')
+                  .select(MEMBER_SELECT_COLUMNS)
+                  .eq('church_id', churchId)
+                  .order('full_name', { ascending: true }),
+                fetchSectionsOptionsAndAssignments(churchId, memberIds),
+              ]);
+              if (!refreshedMembersRes.error && refreshedMembersRes.data) {
+                finalMemberRows = refreshedMembersRes.data as Array<Record<string, unknown>>;
+              }
+              if (refreshedSectionsBundle.ok) {
+                finalSections = refreshedSectionsBundle.sections;
+                finalOptions = refreshedSectionsBundle.options;
+                finalAssignments = refreshedSectionsBundle.assignments;
+              }
+            }
+          }
+
+          const mappedMembers = finalMemberRows.map((row) =>
+            mapDbMemberToChurchMember(row as Parameters<typeof mapDbMemberToChurchMember>[0])
+          );
+          setDbMembers(mappedMembers);
+          membersRef.current = mappedMembers;
+
+          if (sectionsBundle.ok) {
+            setDbMemberSections(finalSections);
+            setDbMemberSectionOptions(finalOptions);
+            setDbMemberSectionAssignments(finalAssignments);
+            memberSectionsRef.current = finalSections;
+            memberSectionOptionsRef.current = finalOptions;
+            memberSectionAssignmentsRef.current = finalAssignments;
+          }
+        }
+
+        if (membersRes.error && sectionsBundle.ok) {
+          setDbMemberSections(sectionsBundle.sections);
+          setDbMemberSectionOptions(sectionsBundle.options);
+          setDbMemberSectionAssignments(sectionsBundle.assignments);
+          memberSectionsRef.current = sectionsBundle.sections;
+          memberSectionOptionsRef.current = sectionsBundle.options;
+          memberSectionAssignmentsRef.current = sectionsBundle.assignments;
+        }
+
+        const mappedGroups = (groupsRes.data || []).map(mapDbGroupToServiceGroup);
+        setDbServiceGroups(mappedGroups);
+        serviceGroupsRef.current = mappedGroups;
+
+        if (sessionsRes.error) {
+          console.error('[Supabase] Failed to fetch service_sessions:', sessionsRes.error.message);
+          setAttendanceError(sessionsRes.error.message);
+          setDbServiceSessions([]);
+          serviceSessionsRef.current = [];
+        } else {
+          const mappedSessions = (sessionsRes.data || [])
+            .map(mapDbSessionToServiceSession)
+            .sort((a, b) => `${b.date} ${b.startTime}`.localeCompare(`${a.date} ${a.startTime}`));
+
+          if (mappedSessions.length > 0) {
+            setDbServiceSessions(mappedSessions);
+            serviceSessionsRef.current = mappedSessions;
+            const todayStr = new Date().toISOString().split('T')[0];
+            const preferred = mappedSessions.find((s) => s.date === todayStr) || mappedSessions[0];
+            setCurrentSessionId((prev) =>
+              prev && mappedSessions.some((s) => s.id === prev) ? prev : preferred.id
+            );
+          } else {
+            setDbServiceSessions([]);
+            serviceSessionsRef.current = [];
+            void ensureDefaultSessionForChurch(churchId);
+          }
+        }
+
+        if (attendanceRes.error) {
+          console.error(
+            '[Supabase] Failed to fetch attendance_records:',
+            attendanceRes.error.message
+          );
+          setAttendanceError(attendanceRes.error.message);
+          setDbAttendanceRecords([]);
+          attendanceRecordsRef.current = [];
+        } else {
+          const mappedAttendance = (attendanceRes.data || []).map(mapDbAttendanceToRecord);
+          setDbAttendanceRecords(mappedAttendance);
+          attendanceRecordsRef.current = mappedAttendance;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to load church directory.';
+        console.error('[Supabase] Unexpected error loading church workspace data:', msg);
+        setMembersError(msg);
+        setAttendanceError(msg);
         setDbMembers([]);
         membersRef.current = [];
-      } else {
-        const mappedMembers = (membersRes.data || []).map(mapDbMemberToChurchMember);
-        setDbMembers(mappedMembers);
-        membersRef.current = mappedMembers;
+      } finally {
+        setIsMembersLoading(false);
+        setIsSectionsLoading(false);
+        setIsAttendanceLoading(false);
       }
-
-      const mappedGroups = (groupsRes.data || []).map(mapDbGroupToServiceGroup);
-      setDbServiceGroups(mappedGroups);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load church directory.';
-      console.error('[Supabase] Unexpected error loading members and service groups:', msg);
-      setMembersError(msg);
-      setDbMembers([]);
-      membersRef.current = [];
-    } finally {
-      setIsMembersLoading(false);
-    }
-  }, []);
+    },
+    [
+      ensureDefaultSessionForChurch,
+      fetchSectionsOptionsAndAssignments,
+      runIdempotentLegacyMigration,
+    ]
+  );
 
   useEffect(() => {
     void fetchChurchWorkspaceDirectory(authorizedWorkspaceChurchId);
   }, [authorizedWorkspaceChurchId, fetchChurchWorkspaceDirectory]);
 
   const refreshMembers = useCallback(async () => {
+    await fetchChurchWorkspaceDirectory(authorizedWorkspaceChurchId);
+  }, [authorizedWorkspaceChurchId, fetchChurchWorkspaceDirectory]);
+
+  const refreshAttendance = useCallback(async () => {
     await fetchChurchWorkspaceDirectory(authorizedWorkspaceChurchId);
   }, [authorizedWorkspaceChurchId, fetchChurchWorkspaceDirectory]);
 
@@ -1254,14 +2760,72 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return dbServiceGroups.filter(g => g.churchId === authorizedWorkspaceChurchId);
   }, [dbServiceGroups, authorizedWorkspaceChurchId]);
 
+  const memberSections = useMemo<CustomMemberSection[]>(() => {
+    if (!authorizedWorkspaceChurchId) return [];
+    const churchSections = dbMemberSections
+      .filter((s) => s.churchId === authorizedWorkspaceChurchId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return churchSections.map((sec) => {
+      const optionItems = dbMemberSectionOptions
+        .filter((o) => o.sectionId === sec.id)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        id: sec.id,
+        churchId: sec.churchId,
+        name: sec.name,
+        options: optionItems.map((o) => o.name),
+        optionItems,
+        createdAt: sec.createdAt,
+      };
+    });
+  }, [authorizedWorkspaceChurchId, dbMemberSections, dbMemberSectionOptions]);
+
   const members = useMemo(() => {
     if (!authorizedWorkspaceChurchId) return [];
-    return dbMembers.filter(m => m.churchId === authorizedWorkspaceChurchId);
-  }, [dbMembers, authorizedWorkspaceChurchId]);
+    const sectionById = new Map(
+      dbMemberSections
+        .filter((s) => s.churchId === authorizedWorkspaceChurchId)
+        .map((s) => [s.id, s])
+    );
+    const optionById = new Map(dbMemberSectionOptions.map((o) => [o.id, o]));
+
+    return dbMembers
+      .filter((m) => m.churchId === authorizedWorkspaceChurchId)
+      .map((m) => {
+        const memberAssignments = dbMemberSectionAssignments.filter(
+          (a) => a.memberId === m.id && sectionById.has(a.sectionId)
+        );
+        const sectionAssignmentsMap: Record<string, string> = {};
+        const hydratedCustomSections: Record<string, string> = { ...(m.customSections || {}) };
+
+        for (const a of memberAssignments) {
+          const sec = sectionById.get(a.sectionId);
+          const opt = optionById.get(a.optionId);
+          if (sec && opt && opt.sectionId === sec.id) {
+            sectionAssignmentsMap[sec.id] = opt.id;
+            hydratedCustomSections[sec.name] = opt.name;
+          }
+        }
+
+        return {
+          ...m,
+          sectionAssignments: sectionAssignmentsMap,
+          customSections: hydratedCustomSections,
+        };
+      });
+  }, [
+    dbMembers,
+    dbMemberSections,
+    dbMemberSectionOptions,
+    dbMemberSectionAssignments,
+    authorizedWorkspaceChurchId,
+  ]);
 
   const sessions = useMemo(() => {
-    return allSessions.filter(s => s.churchId === activeChurch?.id);
-  }, [allSessions, activeChurch]);
+    if (!authorizedWorkspaceChurchId) return [];
+    return dbServiceSessions.filter(s => s.churchId === authorizedWorkspaceChurchId);
+  }, [dbServiceSessions, authorizedWorkspaceChurchId]);
 
   const currentSession = useMemo(() => {
     const activeMembersCount = members.filter(m => m.isActive).length;
@@ -1270,19 +2834,22 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       sessions[0] || {
         id: 'default-session',
         churchId: activeChurch?.id || '',
-        name: 'Sunday Morning Service',
+        name:
+          activeChurch?.serviceTimings?.find(t => t.isPrimary)?.label ||
+          'Sunday Morning Worship Service',
         date: new Date().toISOString().split('T')[0],
         startTime: activeChurch?.defaultServiceStartTime || '08:00',
         doorsOpenTime: activeChurch?.defaultDoorsOpenTime || '07:00',
-        location: 'Main Sanctuary',
+        location: activeChurch?.location || 'Main Sanctuary',
         targetAttendance: Math.max(activeMembersCount, 40),
       }
     );
   }, [sessions, currentSessionId, activeChurch, members]);
 
   const attendanceRecords = useMemo(() => {
-    return allAttendanceRecords.filter(r => r.churchId === activeChurch?.id);
-  }, [allAttendanceRecords, activeChurch]);
+    if (!authorizedWorkspaceChurchId) return [];
+    return dbAttendanceRecords.filter(r => r.churchId === authorizedWorkspaceChurchId);
+  }, [dbAttendanceRecords, authorizedWorkspaceChurchId]);
 
   const todayRecords = useMemo(() => {
     return attendanceRecords.filter(r => r.sessionId === currentSession.id);
@@ -1309,17 +2876,13 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       if (!target) return null;
 
       setActiveChurchId(target.id);
-      const churchSessions = allSessions.filter(s => s.churchId === target.id);
-      if (churchSessions.length > 0) {
-        setCurrentSessionId(churchSessions[0].id);
-      }
 
       if (navigateToWorkspace) {
         navigate(`/app/${target.slug}`);
       }
       return target;
     },
-    [isSuperAdmin, authorizedChurch, churches, allSessions, navigate]
+    [isSuperAdmin, authorizedChurch, churches, navigate]
   );
 
   // Authentication Actions (Supabase Email/Password Auth)
@@ -1412,11 +2975,6 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             success: false,
             message: `The workspace for ${loaded.church.name} is currently suspended. Contact Koinonia Time support.`,
           };
-        }
-
-        const churchSessions = allSessions.filter(s => s.churchId === loaded.church!.id);
-        if (churchSessions.length > 0) {
-          setCurrentSessionId(churchSessions[0].id);
         }
 
         const targetPath =
@@ -1774,11 +3332,20 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setRegistrationFinalizationError(null);
       setDbMembers([]);
       setDbServiceGroups([]);
+      setDbServiceSessions([]);
+      setDbAttendanceRecords([]);
       membersRef.current = [];
+      serviceGroupsRef.current = [];
+      serviceSessionsRef.current = [];
+      attendanceRecordsRef.current = [];
       setMembersError(null);
+      setAttendanceError(null);
       setAllMembers([]);
       setAllGroups([]);
+      setAllSessions([]);
+      setAllAttendanceRecords([]);
       localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+      localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
       navigate('/sign-out');
     }
   };
@@ -1826,7 +3393,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   // Church Service Timings Management (Church-Owned)
-  const addChurchTiming = (
+  const addChurchTiming = async (
     churchId: string,
     timingInput: Omit<ChurchServiceTiming, 'id'>,
     openSessionNow = false
@@ -1864,20 +3431,24 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     );
 
     let createdSession: ServiceSession | undefined;
-    if (openSessionNow) {
+    if (openSessionNow && authorizedWorkspaceChurchId === churchId) {
       const today = new Date().toISOString().split('T')[0];
-      createdSession = {
-        id: `session-${Date.now().toString(36)}`,
-        churchId,
+      const sessionRes = await insertServiceSessionInSupabase(churchId, {
         name: newTiming.label,
         date: today,
         startTime: newTiming.startTime,
         doorsOpenTime: newTiming.doorsOpenTime,
         location: newTiming.location || 'Main Sanctuary',
-        targetAttendance: Math.max(members.filter(m => m.isActive).length, 50),
-      };
-      setAllSessions(prev => [createdSession!, ...prev]);
-      setCurrentSessionId(createdSession.id);
+        targetAttendance: Math.max(membersRef.current.filter(m => m.isActive).length, 50),
+      });
+      if (!sessionRes.success) {
+        return {
+          success: false,
+          message: `Timing "${newTiming.label}" saved locally, but creating session failed: ${sessionRes.message}`,
+          timing: newTiming,
+        };
+      }
+      createdSession = sessionRes.session;
     }
 
     return {
@@ -1958,33 +3529,43 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     );
   };
 
-  const startSessionFromTiming = (timingId: string, date?: string): ServiceSession | null => {
-    if (!activeChurch) return null;
+  const startSessionFromTiming = async (
+    timingId: string,
+    date?: string
+  ): Promise<{ success: boolean; session?: ServiceSession; message: string }> => {
+    if (!activeChurch || !authorizedWorkspaceChurchId) {
+      return { success: false, message: 'No active church workspace found.' };
+    }
     const timing = activeChurch.serviceTimings.find(t => t.id === timingId);
-    if (!timing) return null;
+    if (!timing) {
+      return { success: false, message: 'Service timing not found.' };
+    }
 
     const targetDate = date || new Date().toISOString().split('T')[0];
-    const existing = sessions.find(
-      s => s.date === targetDate && s.startTime === timing.startTime && s.name === timing.label
+    const existing = serviceSessionsRef.current.find(
+      s =>
+        s.churchId === authorizedWorkspaceChurchId &&
+        s.date === targetDate &&
+        s.startTime === timing.startTime &&
+        s.name === timing.label
     );
     if (existing) {
       setCurrentSessionId(existing.id);
-      return existing;
+      return {
+        success: true,
+        session: existing,
+        message: `Switched to "${existing.name}" (${existing.date}).`,
+      };
     }
 
-    const newSession: ServiceSession = {
-      id: `session-${Date.now().toString(36)}`,
-      churchId: activeChurch.id,
+    return await insertServiceSessionInSupabase(authorizedWorkspaceChurchId, {
       name: timing.label,
       date: targetDate,
       startTime: timing.startTime,
       doorsOpenTime: timing.doorsOpenTime,
       location: timing.location || activeChurch.location || 'Main Sanctuary',
-      targetAttendance: Math.max(members.filter(m => m.isActive).length, 50),
-    };
-    setAllSessions(prev => [newSession, ...prev]);
-    setCurrentSessionId(newSession.id);
-    return newSession;
+      targetAttendance: Math.max(membersRef.current.filter(m => m.isActive).length, 50),
+    });
   };
 
   const updatePlatformSettings = (updates: Partial<PlatformSettings>) => {
@@ -2128,6 +3709,185 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     );
   }, [authUser, authorizedWorkspaceChurchId, authorizedChurch]);
 
+  const canRecordAttendance = useCallback((): boolean => {
+    if (!authUser || !authorizedWorkspaceChurchId) return false;
+    if (authUser.isPlatformSuperAdmin) return true;
+    return Boolean(
+      (authUser.role === 'church_admin' || authUser.role === 'attendance_officer') &&
+        authUser.membership?.status === 'active' &&
+        authorizedChurch?.status !== 'suspended' &&
+        authUser.membership.churchId === authorizedWorkspaceChurchId
+    );
+  }, [authUser, authorizedWorkspaceChurchId, authorizedChurch]);
+
+  const ensureServiceGroup = useCallback(
+    async (groupData: {
+      name: string;
+      category?: ServiceGroup['category'];
+      description?: string;
+      leadName?: string;
+      leadPhone?: string;
+      callTimeMinutesBefore?: number;
+      colorTheme?: string;
+      accentHex?: string;
+      meetingFrequency?: string;
+    }): Promise<{ success: boolean; group?: ServiceGroup; message: string }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can create church departments.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const trimmedName = groupData.name.trim();
+      if (!trimmedName) {
+        return { success: false, message: 'Department / service group name is required.' };
+      }
+
+      const existing = serviceGroupsRef.current.find(
+        (g) =>
+          g.churchId === authorizedWorkspaceChurchId &&
+          g.name.trim().toLowerCase() === trimmedName.toLowerCase()
+      );
+      if (existing) {
+        return {
+          success: true,
+          group: existing,
+          message: `Selected existing department "${existing.name}".`,
+        };
+      }
+
+      const matchedPreset = STANDARD_SERVICE_GROUP_PRESETS.find(
+        (p) => p.name.toLowerCase() === trimmedName.toLowerCase()
+      );
+
+      const resolvedCategory = groupData.category || matchedPreset?.category || 'congregation';
+      const resolvedDescription =
+        groupData.description?.trim() ||
+        matchedPreset?.description ||
+        `${trimmedName} ministry department.`;
+      const resolvedCallBuffer =
+        typeof groupData.callTimeMinutesBefore === 'number'
+          ? groupData.callTimeMinutesBefore
+          : matchedPreset?.callTimeMinutesBefore ?? 30;
+      const resolvedLeadName =
+        groupData.leadName?.trim() || activeChurch?.adminName || authUser?.fullName || 'Department Lead';
+      const resolvedLeadPhone = groupData.leadPhone?.trim() || activeChurch?.phone || '';
+
+      const fullPayload = {
+        church_id: authorizedWorkspaceChurchId,
+        name: trimmedName,
+        category: resolvedCategory,
+        description: resolvedDescription,
+        lead_name: resolvedLeadName,
+        lead_phone: resolvedLeadPhone,
+        call_time_minutes_before: resolvedCallBuffer,
+        color_theme: groupData.colorTheme || matchedPreset?.colorTheme || 'blue',
+        accent_hex: groupData.accentHex || matchedPreset?.accentHex || '#2563EB',
+        meeting_frequency: groupData.meetingFrequency?.trim() || 'Weekly Sunday morning service',
+      };
+
+      let insertRes = await supabase
+        .from('service_groups')
+        .insert(fullPayload)
+        .select('*')
+        .single();
+
+      // Defensive fallback in case optional cosmetic columns are absent in Supabase schema
+      if (insertRes.error && /column .* does not exist|schema cache/i.test(insertRes.error.message)) {
+        insertRes = await supabase
+          .from('service_groups')
+          .insert({
+            church_id: authorizedWorkspaceChurchId,
+            name: trimmedName,
+            category: resolvedCategory,
+            description: resolvedDescription,
+            lead_name: resolvedLeadName,
+            call_time_minutes_before: resolvedCallBuffer,
+          })
+          .select('*')
+          .single();
+      }
+
+      if (insertRes.error || !insertRes.data) {
+        return {
+          success: false,
+          message: insertRes.error?.message || 'Unable to create service group in Supabase.',
+        };
+      }
+
+      const createdGroup = mapDbGroupToServiceGroup(insertRes.data);
+      setDbServiceGroups((prev) => {
+        if (prev.some((g) => g.id === createdGroup.id)) return prev;
+        const next = [...prev, createdGroup].sort((a, b) => a.name.localeCompare(b.name));
+        serviceGroupsRef.current = next;
+        return next;
+      });
+      if (authUser?.isPlatformSuperAdmin) {
+        setAllGroups((prev) =>
+          prev.some((g) => g.id === createdGroup.id) ? prev : [...prev, createdGroup]
+        );
+      }
+
+      return {
+        success: true,
+        group: createdGroup,
+        message: `Department "${createdGroup.name}" created.`,
+      };
+    },
+    [canManageChurchMembers, authorizedWorkspaceChurchId, activeChurch, authUser]
+  );
+
+  const resolveGroupIdInput = useCallback(
+    async (
+      rawGroupId: string | null | undefined
+    ): Promise<{ ok: boolean; groupId: string | null; message?: string }> => {
+      if (!rawGroupId || !rawGroupId.trim()) {
+        return { ok: true, groupId: null };
+      }
+      const trimmed = rawGroupId.trim();
+
+      if (trimmed.startsWith('preset:')) {
+        const preset = STANDARD_SERVICE_GROUP_PRESETS.find((p) => p.presetKey === trimmed);
+        if (!preset) {
+          return { ok: false, groupId: null, message: 'Invalid standard service group preset.' };
+        }
+        const ensured = await ensureServiceGroup({
+          name: preset.name,
+          category: preset.category,
+          description: preset.description,
+          callTimeMinutesBefore: preset.callTimeMinutesBefore,
+          colorTheme: preset.colorTheme,
+          accentHex: preset.accentHex,
+        });
+        if (!ensured.success || !ensured.group) {
+          return { ok: false, groupId: null, message: ensured.message };
+        }
+        return { ok: true, groupId: ensured.group.id };
+      }
+
+      const validGroupIds = new Set(
+        serviceGroupsRef.current
+          .filter((g) => g.churchId === authorizedWorkspaceChurchId)
+          .map((g) => g.id)
+      );
+      const normalizedGroupId = toNullableUuid(trimmed, validGroupIds);
+      if (!normalizedGroupId) {
+        return {
+          ok: false,
+          groupId: null,
+          message: 'Selected service group is not a valid Supabase group for this church.',
+        };
+      }
+
+      return { ok: true, groupId: normalizedGroupId };
+    },
+    [authorizedWorkspaceChurchId, ensureServiceGroup]
+  );
+
   const assignMemberToGroup = async (
     memberId: string,
     targetGroupId: string | null,
@@ -2143,17 +3903,17 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
     }
 
-    const validGroupIds = new Set(serviceGroups.map(g => g.id));
-    const normalizedGroupId = toNullableUuid(targetGroupId, validGroupIds);
-    if (targetGroupId && targetGroupId.trim() !== '' && !normalizedGroupId) {
+    const resolvedGroup = await resolveGroupIdInput(targetGroupId);
+    if (!resolvedGroup.ok) {
       return {
         success: false,
-        message: 'Selected service group is not a valid Supabase group for this church.',
+        message: resolvedGroup.message || 'Invalid service group selected.',
       };
     }
+    const normalizedGroupId = resolvedGroup.groupId;
 
     const targetGroup = normalizedGroupId
-      ? serviceGroups.find(g => g.id === normalizedGroupId)
+      ? serviceGroupsRef.current.find((g) => g.id === normalizedGroupId)
       : undefined;
 
     const patch: Record<string, unknown> = {
@@ -2178,17 +3938,17 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
 
     const updatedMember = mapDbMemberToChurchMember(data);
-    setDbMembers(prev => {
-      const next = prev.map(m => (m.id === updatedMember.id ? updatedMember : m));
+    setDbMembers((prev) => {
+      const next = prev.map((m) => (m.id === updatedMember.id ? updatedMember : m));
       membersRef.current = next;
       return next;
     });
     if (authUser?.isPlatformSuperAdmin) {
-      setAllMembers(prev => prev.map(m => (m.id === updatedMember.id ? updatedMember : m)));
+      setAllMembers((prev) => prev.map((m) => (m.id === updatedMember.id ? updatedMember : m)));
     }
 
-    setAllAttendanceRecords(prev =>
-      prev.map(r =>
+    const updateAttendanceGroup = (list: AttendanceRecord[]) =>
+      list.map((r) =>
         r.memberId === memberId
           ? {
               ...r,
@@ -2196,8 +3956,13 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
               groupName: targetGroup?.name || 'General Congregation',
             }
           : r
-      )
-    );
+      );
+    setDbAttendanceRecords((prev) => {
+      const next = updateAttendanceGroup(prev);
+      attendanceRecordsRef.current = next;
+      return next;
+    });
+    setAllAttendanceRecords(updateAttendanceGroup);
 
     return {
       success: true,
@@ -2222,17 +3987,17 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
     }
 
-    const validGroupIds = new Set(serviceGroups.map(g => g.id));
-    const normalizedGroupId = toNullableUuid(targetGroupId, validGroupIds);
-    if (targetGroupId && targetGroupId.trim() !== '' && !normalizedGroupId) {
+    const resolvedGroup = await resolveGroupIdInput(targetGroupId);
+    if (!resolvedGroup.ok) {
       return {
         success: false,
-        message: 'Selected service group is not a valid Supabase group for this church.',
+        message: resolvedGroup.message || 'Invalid service group selected.',
       };
     }
+    const normalizedGroupId = resolvedGroup.groupId;
 
     const targetGroup = normalizedGroupId
-      ? serviceGroups.find(g => g.id === normalizedGroupId)
+      ? serviceGroupsRef.current.find((g) => g.id === normalizedGroupId)
       : undefined;
 
     const { data, error } = await supabase
@@ -2249,19 +4014,19 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return { success: false, message: error.message };
     }
 
-    const updatedMap = new Map((data || []).map(row => [row.id, mapDbMemberToChurchMember(row)]));
-    setDbMembers(prev => {
-      const next = prev.map(m => updatedMap.get(m.id) || m);
+    const updatedMap = new Map((data || []).map((row) => [row.id, mapDbMemberToChurchMember(row)]));
+    setDbMembers((prev) => {
+      const next = prev.map((m) => updatedMap.get(m.id) || m);
       membersRef.current = next;
       return next;
     });
     if (authUser?.isPlatformSuperAdmin) {
-      setAllMembers(prev => prev.map(m => updatedMap.get(m.id) || m));
+      setAllMembers((prev) => prev.map((m) => updatedMap.get(m.id) || m));
     }
 
     const idSet = new Set(memberIds);
-    setAllAttendanceRecords(prev =>
-      prev.map(r =>
+    const updateBulkAttendance = (list: AttendanceRecord[]) =>
+      list.map((r) =>
         idSet.has(r.memberId)
           ? {
               ...r,
@@ -2269,8 +4034,13 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
               groupName: targetGroup?.name || 'General Congregation',
             }
           : r
-      )
-    );
+      );
+    setDbAttendanceRecords((prev) => {
+      const next = updateBulkAttendance(prev);
+      attendanceRecordsRef.current = next;
+      return next;
+    });
+    setAllAttendanceRecords(updateBulkAttendance);
 
     return {
       success: true,
@@ -2279,13 +4049,692 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const updateGroupCallTime = (groupId: string, callMinutes: number) => {
-    setDbServiceGroups(prev =>
-      prev.map(g => (g.id === groupId ? { ...g, callTimeMinutesBefore: callMinutes } : g))
+    setDbServiceGroups((prev) => {
+      const next = prev.map((g) =>
+        g.id === groupId ? { ...g, callTimeMinutesBefore: callMinutes } : g
+      );
+      serviceGroupsRef.current = next;
+      return next;
+    });
+    setAllGroups((prev) =>
+      prev.map((g) => (g.id === groupId ? { ...g, callTimeMinutesBefore: callMinutes } : g))
     );
-    setAllGroups(prev =>
-      prev.map(g => (g.id === groupId ? { ...g, callTimeMinutesBefore: callMinutes } : g))
-    );
+    if (
+      canManageChurchMembers() &&
+      authorizedWorkspaceChurchId &&
+      UUID_REGEX.test(groupId) &&
+      isSupabaseConfigured &&
+      supabase
+    ) {
+      void supabase
+        .from('service_groups')
+        .update({ call_time_minutes_before: callMinutes })
+        .eq('id', groupId)
+        .eq('church_id', authorizedWorkspaceChurchId);
+    }
   };
+
+  const buildCustomSectionObject = useCallback(
+    (
+      sec: { id: string; churchId: string; name: string; createdAt?: string },
+      opts: CustomMemberSectionOption[]
+    ): CustomMemberSection => {
+      const sortedOpts = [...opts].sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        id: sec.id,
+        churchId: sec.churchId,
+        name: sec.name,
+        options: sortedOpts.map((o) => o.name),
+        optionItems: sortedOpts,
+        createdAt: sec.createdAt,
+      };
+    },
+    []
+  );
+
+  const createMemberSection = useCallback(
+    async (
+      rawName: string,
+      rawOptions: string[]
+    ): Promise<{ success: boolean; section?: CustomMemberSection; message: string }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can manage church member sections.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const cleanName = sanitizeSectionToken(rawName);
+      if (!cleanName) {
+        return {
+          success: false,
+          message: 'Please enter a section title (e.g. Class, Sunday School Class).',
+        };
+      }
+
+      const cleanedOptions: string[] = [];
+      for (const rawOpt of rawOptions) {
+        const pieces = String(rawOpt || '')
+          .split(',')
+          .map((p) => sanitizeSectionToken(p))
+          .filter(Boolean) as string[];
+        for (const piece of pieces) {
+          if (!cleanedOptions.some((o) => o.toLowerCase() === piece.toLowerCase())) {
+            cleanedOptions.push(piece);
+          }
+        }
+      }
+
+      const duplicate = memberSectionsRef.current.find(
+        (s) =>
+          s.churchId === authorizedWorkspaceChurchId &&
+          s.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          success: false,
+          message: `A section named "${duplicate.name}" already exists. Use "Add Option" on that section instead.`,
+        };
+      }
+
+      const secInsert = await insertSectionRowInSupabase(authorizedWorkspaceChurchId, cleanName);
+      if (!secInsert.ok || !secInsert.section) {
+        return {
+          success: false,
+          message: secInsert.error || 'Unable to create custom section in Supabase.',
+        };
+      }
+
+      const createdSection = secInsert.section;
+      const insertedOptions: CustomMemberSectionOption[] = [];
+      for (const optLabel of cleanedOptions) {
+        const optRes = await insertSectionOptionRowInSupabase(
+          authorizedWorkspaceChurchId,
+          createdSection.id,
+          optLabel
+        );
+        if (!optRes.ok || !optRes.option) {
+          // Keep created section in state even if an option fails
+          setDbMemberSections((prev) =>
+            prev.some((s) => s.id === createdSection.id) ? prev : [...prev, createdSection]
+          );
+          if (insertedOptions.length > 0) {
+            setDbMemberSectionOptions((prev) => [...prev, ...insertedOptions]);
+          }
+          return {
+            success: false,
+            message: optRes.error || `Section created, but option "${optLabel}" failed to save.`,
+          };
+        }
+        insertedOptions.push(optRes.option);
+      }
+
+      setDbMemberSections((prev) => {
+        const next = prev.some((s) => s.id === createdSection.id)
+          ? prev
+          : [...prev, createdSection].sort((a, b) => a.name.localeCompare(b.name));
+        memberSectionsRef.current = next;
+        return next;
+      });
+      if (insertedOptions.length > 0) {
+        setDbMemberSectionOptions((prev) => {
+          const next = [...prev, ...insertedOptions];
+          memberSectionOptionsRef.current = next;
+          return next;
+        });
+      }
+
+      return {
+        success: true,
+        section: buildCustomSectionObject(createdSection, insertedOptions),
+        message: `Section "${createdSection.name}" created in Supabase.`,
+      };
+    },
+    [
+      authorizedWorkspaceChurchId,
+      buildCustomSectionObject,
+      canManageChurchMembers,
+      insertSectionOptionRowInSupabase,
+      insertSectionRowInSupabase,
+    ]
+  );
+
+  const addOptionToMemberSection = useCallback(
+    async (
+      sectionIdOrName: string,
+      rawOptionInput: string
+    ): Promise<{
+      success: boolean;
+      section?: CustomMemberSection;
+      addedOptions?: CustomMemberSectionOption[];
+      message: string;
+    }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can add section options.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const targetSection = memberSectionsRef.current.find(
+        (s) =>
+          s.churchId === authorizedWorkspaceChurchId &&
+          (s.id === sectionIdOrName ||
+            s.name.trim().toLowerCase() === sectionIdOrName.trim().toLowerCase())
+      );
+
+      if (!targetSection) {
+        return { success: false, message: 'Target section was not found for this church.' };
+      }
+
+      const candidateOptions: string[] = [];
+      for (const piece of rawOptionInput.split(',')) {
+        const clean = sanitizeSectionToken(piece);
+        if (clean && !candidateOptions.some((o) => o.toLowerCase() === clean.toLowerCase())) {
+          candidateOptions.push(clean);
+        }
+      }
+
+      if (candidateOptions.length === 0) {
+        return { success: false, message: 'Please enter a valid option name.' };
+      }
+
+      const existingOpts = memberSectionOptionsRef.current.filter(
+        (o) => o.sectionId === targetSection.id
+      );
+
+      const duplicateNames = candidateOptions.filter((cand) =>
+        existingOpts.some((e) => e.name.toLowerCase() === cand.toLowerCase())
+      );
+      const uniqueNewNames = candidateOptions.filter(
+        (cand) => !existingOpts.some((e) => e.name.toLowerCase() === cand.toLowerCase())
+      );
+
+      if (uniqueNewNames.length === 0) {
+        return {
+          success: false,
+          message: `Option "${duplicateNames[0]}" already exists under "${targetSection.name}".`,
+        };
+      }
+
+      const addedOptions: CustomMemberSectionOption[] = [];
+      for (const optLabel of uniqueNewNames) {
+        const res = await insertSectionOptionRowInSupabase(
+          authorizedWorkspaceChurchId,
+          targetSection.id,
+          optLabel
+        );
+        if (!res.ok || !res.option) {
+          if (addedOptions.length > 0) {
+            setDbMemberSectionOptions((prev) => {
+              const next = [...prev, ...addedOptions];
+              memberSectionOptionsRef.current = next;
+              return next;
+            });
+          }
+          return {
+            success: false,
+            message: res.error || `Unable to add option "${optLabel}".`,
+          };
+        }
+        addedOptions.push(res.option);
+      }
+
+      const nextAllOpts = [...existingOpts, ...addedOptions];
+      setDbMemberSectionOptions((prev) => {
+        const next = [...prev, ...addedOptions];
+        memberSectionOptionsRef.current = next;
+        return next;
+      });
+
+      return {
+        success: true,
+        section: buildCustomSectionObject(targetSection, nextAllOpts),
+        addedOptions,
+        message:
+          addedOptions.length === 1
+            ? `Option "${addedOptions[0].name}" added to "${targetSection.name}".`
+            : `${addedOptions.length} options added to "${targetSection.name}".`,
+      };
+    },
+    [
+      authorizedWorkspaceChurchId,
+      buildCustomSectionObject,
+      canManageChurchMembers,
+      insertSectionOptionRowInSupabase,
+    ]
+  );
+
+  const updateMemberSection = useCallback(
+    async (
+      sectionId: string,
+      rawNewName: string
+    ): Promise<{ success: boolean; section?: CustomMemberSection; message: string }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can edit church member sections.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const existing = memberSectionsRef.current.find(
+        (s) => s.id === sectionId && s.churchId === authorizedWorkspaceChurchId
+      );
+      if (!existing) {
+        return { success: false, message: 'Section not found in your authorized church.' };
+      }
+
+      const cleanName = sanitizeSectionToken(rawNewName);
+      if (!cleanName) {
+        return { success: false, message: 'Section name cannot be empty.' };
+      }
+
+      const duplicate = memberSectionsRef.current.find(
+        (s) =>
+          s.churchId === authorizedWorkspaceChurchId &&
+          s.id !== sectionId &&
+          s.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          success: false,
+          message: `Another section named "${duplicate.name}" already exists.`,
+        };
+      }
+
+      const { data, error } = await supabase
+        .from('church_member_sections')
+        .update({ name: cleanName })
+        .eq('id', sectionId)
+        .eq('church_id', authorizedWorkspaceChurchId)
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        return {
+          success: false,
+          message: error?.message || 'Unable to rename member section.',
+        };
+      }
+
+      const updatedSection = mapDbSectionRow(data as Record<string, unknown>);
+      setDbMemberSections((prev) => {
+        const next = prev
+          .map((s) => (s.id === updatedSection.id ? updatedSection : s))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        memberSectionsRef.current = next;
+        return next;
+      });
+
+      const opts = memberSectionOptionsRef.current.filter((o) => o.sectionId === updatedSection.id);
+      return {
+        success: true,
+        section: buildCustomSectionObject(updatedSection, opts),
+        message: `Section renamed to "${updatedSection.name}".`,
+      };
+    },
+    [authorizedWorkspaceChurchId, buildCustomSectionObject, canManageChurchMembers]
+  );
+
+  const updateMemberSectionOption = useCallback(
+    async (
+      sectionId: string,
+      optionId: string,
+      rawNewName: string
+    ): Promise<{ success: boolean; option?: CustomMemberSectionOption; message: string }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can edit section options.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const parentSection = memberSectionsRef.current.find(
+        (s) => s.id === sectionId && s.churchId === authorizedWorkspaceChurchId
+      );
+      if (!parentSection) {
+        return { success: false, message: 'Section not found in your authorized church.' };
+      }
+
+      const existingOpt = memberSectionOptionsRef.current.find(
+        (o) => o.id === optionId && o.sectionId === sectionId
+      );
+      if (!existingOpt) {
+        return { success: false, message: 'Section option not found.' };
+      }
+
+      const cleanName = sanitizeSectionToken(rawNewName);
+      if (!cleanName) {
+        return { success: false, message: 'Option name cannot be empty.' };
+      }
+
+      const duplicate = memberSectionOptionsRef.current.find(
+        (o) =>
+          o.sectionId === sectionId &&
+          o.id !== optionId &&
+          o.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          success: false,
+          message: `Option "${duplicate.name}" already exists under "${parentSection.name}".`,
+        };
+      }
+
+      let updRes = await supabase
+        .from('church_member_section_options')
+        .update({ name: cleanName })
+        .eq('id', optionId)
+        .eq('section_id', sectionId)
+        .select('*')
+        .single();
+
+      if (
+        updRes.error &&
+        /column .*name.* does not exist|schema cache/i.test(updRes.error.message)
+      ) {
+        updRes = await supabase
+          .from('church_member_section_options')
+          .update({ label: cleanName })
+          .eq('id', optionId)
+          .eq('section_id', sectionId)
+          .select('*')
+          .single();
+      }
+
+      if (updRes.error || !updRes.data) {
+        return {
+          success: false,
+          message: updRes.error?.message || 'Unable to rename option.',
+        };
+      }
+
+      const updatedOpt = mapDbSectionOptionRow(
+        updRes.data as Record<string, unknown>,
+        authorizedWorkspaceChurchId
+      );
+      setDbMemberSectionOptions((prev) => {
+        const next = prev.map((o) => (o.id === updatedOpt.id ? updatedOpt : o));
+        memberSectionOptionsRef.current = next;
+        return next;
+      });
+
+      return {
+        success: true,
+        option: updatedOpt,
+        message: `Option renamed to "${updatedOpt.name}".`,
+      };
+    },
+    [authorizedWorkspaceChurchId, canManageChurchMembers]
+  );
+
+  const removeMemberSection = useCallback(
+    async (sectionIdOrName: string): Promise<{ success: boolean; message: string }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can delete church sections.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const targetSection = memberSectionsRef.current.find(
+        (s) =>
+          s.churchId === authorizedWorkspaceChurchId &&
+          (s.id === sectionIdOrName ||
+            s.name.trim().toLowerCase() === sectionIdOrName.trim().toLowerCase())
+      );
+      if (!targetSection) {
+        return { success: false, message: 'Section not found in your authorized church.' };
+      }
+
+      // Remove child assignments & options safely before deleting parent section
+      await supabase
+        .from('member_section_assignments')
+        .delete()
+        .eq('section_id', targetSection.id);
+
+      await supabase
+        .from('church_member_section_options')
+        .delete()
+        .eq('section_id', targetSection.id);
+
+      const { error } = await supabase
+        .from('church_member_sections')
+        .delete()
+        .eq('id', targetSection.id)
+        .eq('church_id', authorizedWorkspaceChurchId);
+
+      if (error) {
+        return { success: false, message: error.message };
+      }
+
+      setDbMemberSections((prev) => {
+        const next = prev.filter((s) => s.id !== targetSection.id);
+        memberSectionsRef.current = next;
+        return next;
+      });
+      setDbMemberSectionOptions((prev) => {
+        const next = prev.filter((o) => o.sectionId !== targetSection.id);
+        memberSectionOptionsRef.current = next;
+        return next;
+      });
+      setDbMemberSectionAssignments((prev) => {
+        const next = prev.filter((a) => a.sectionId !== targetSection.id);
+        memberSectionAssignmentsRef.current = next;
+        return next;
+      });
+
+      return {
+        success: true,
+        message: `Section "${targetSection.name}" deleted.`,
+      };
+    },
+    [authorizedWorkspaceChurchId, canManageChurchMembers]
+  );
+
+  const removeMemberSectionOption = useCallback(
+    async (sectionId: string, optionId: string): Promise<{ success: boolean; message: string }> => {
+      if (!canManageChurchMembers() || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only authorized Church Administrators can delete section options.',
+        };
+      }
+      if (!isSupabaseConfigured || !supabase) {
+        return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+      }
+
+      const parentSection = memberSectionsRef.current.find(
+        (s) => s.id === sectionId && s.churchId === authorizedWorkspaceChurchId
+      );
+      if (!parentSection) {
+        return { success: false, message: 'Section not found in your authorized church.' };
+      }
+
+      const targetOpt = memberSectionOptionsRef.current.find(
+        (o) => o.id === optionId && o.sectionId === sectionId
+      );
+      if (!targetOpt) {
+        return { success: false, message: 'Option not found.' };
+      }
+
+      await supabase.from('member_section_assignments').delete().eq('option_id', optionId);
+
+      const { error } = await supabase
+        .from('church_member_section_options')
+        .delete()
+        .eq('id', optionId)
+        .eq('section_id', sectionId);
+
+      if (error) {
+        return { success: false, message: error.message };
+      }
+
+      setDbMemberSectionOptions((prev) => {
+        const next = prev.filter((o) => o.id !== optionId);
+        memberSectionOptionsRef.current = next;
+        return next;
+      });
+      setDbMemberSectionAssignments((prev) => {
+        const next = prev.filter((a) => a.optionId !== optionId);
+        memberSectionAssignmentsRef.current = next;
+        return next;
+      });
+
+      return {
+        success: true,
+        message: `Option "${targetOpt.name}" removed from "${parentSection.name}".`,
+      };
+    },
+    [authorizedWorkspaceChurchId, canManageChurchMembers]
+  );
+
+  const resolveDesiredSectionAssignments = useCallback(
+    (
+      churchId: string,
+      sectionAssignments?: Record<string, string>,
+      legacyCustomSections?: Record<string, string>
+    ): { ok: boolean; assignments: Record<string, string>; message?: string } => {
+      const validSections = memberSectionsRef.current.filter((s) => s.churchId === churchId);
+      const validSectionMap = new Map(validSections.map((s) => [s.id, s]));
+      const validOptionMap = new Map(memberSectionOptionsRef.current.map((o) => [o.id, o]));
+      const resolved: Record<string, string> = {};
+
+      if (sectionAssignments) {
+        for (const [secId, optId] of Object.entries(sectionAssignments)) {
+          if (!secId || !optId) continue;
+          if (!UUID_REGEX.test(secId) || !UUID_REGEX.test(optId)) {
+            return {
+              ok: false,
+              assignments: {},
+              message: 'Selected custom section or option is not a valid Supabase UUID.',
+            };
+          }
+          const sec = validSectionMap.get(secId);
+          const opt = validOptionMap.get(optId);
+          if (!sec || !opt || opt.sectionId !== sec.id) {
+            return {
+              ok: false,
+              assignments: {},
+              message: 'Selected custom section option does not belong to this church.',
+            };
+          }
+          resolved[sec.id] = opt.id;
+        }
+        return { ok: true, assignments: resolved };
+      }
+
+      if (legacyCustomSections) {
+        for (const [secName, optName] of Object.entries(legacyCustomSections)) {
+          const cleanSec = sanitizeSectionToken(secName);
+          const cleanOpt = sanitizeSectionToken(optName);
+          if (!cleanSec || !cleanOpt) continue;
+          const sec = validSections.find((s) => s.name.toLowerCase() === cleanSec.toLowerCase());
+          if (!sec) continue;
+          const opt = memberSectionOptionsRef.current.find(
+            (o) => o.sectionId === sec.id && o.name.toLowerCase() === cleanOpt.toLowerCase()
+          );
+          if (opt) {
+            resolved[sec.id] = opt.id;
+          }
+        }
+      }
+
+      return { ok: true, assignments: resolved };
+    },
+    []
+  );
+
+  const syncMemberAssignmentsInSupabase = useCallback(
+    async (
+      churchId: string,
+      memberId: string,
+      desiredMap: Record<string, string>
+    ): Promise<{ ok: boolean; assignments: MemberSectionAssignment[]; error?: string }> => {
+      if (!supabase) {
+        return { ok: false, assignments: [], error: 'Supabase is not configured.' };
+      }
+
+      const existingForMember = memberSectionAssignmentsRef.current.filter(
+        (a) => a.memberId === memberId
+      );
+      const existingBySectionId = new Map(existingForMember.map((a) => [a.sectionId, a]));
+
+      // 1. Delete cleared section assignments
+      const sectionsToDelete = existingForMember
+        .filter((a) => !desiredMap[a.sectionId])
+        .map((a) => a.id);
+
+      if (sectionsToDelete.length > 0) {
+        let delRes = await supabase
+          .from('member_section_assignments')
+          .delete()
+          .in('id', sectionsToDelete)
+          .eq('church_id', churchId);
+
+        if (
+          delRes.error &&
+          /column .*church_id.* does not exist|schema cache/i.test(delRes.error.message)
+        ) {
+          delRes = await supabase
+            .from('member_section_assignments')
+            .delete()
+            .in('id', sectionsToDelete);
+        }
+
+        if (delRes.error) {
+          return { ok: false, assignments: [], error: delRes.error.message };
+        }
+      }
+
+      // 2. Upsert / update selected section assignments
+      const nextMemberAssignments: MemberSectionAssignment[] = [];
+      for (const [sectionId, optionId] of Object.entries(desiredMap)) {
+        if (!sectionId || !optionId) continue;
+        const existing = existingBySectionId.get(sectionId);
+        const upsertRes = await upsertSingleAssignmentInSupabase(
+          churchId,
+          memberId,
+          sectionId,
+          optionId,
+          existing
+        );
+        if (!upsertRes.ok || !upsertRes.assignment) {
+          return {
+            ok: false,
+            assignments: nextMemberAssignments,
+            error: upsertRes.error || 'Unable to save member section assignment.',
+          };
+        }
+        nextMemberAssignments.push(upsertRes.assignment);
+      }
+
+      setDbMemberSectionAssignments((prev) => {
+        const withoutMember = prev.filter((a) => a.memberId !== memberId);
+        const next = [...withoutMember, ...nextMemberAssignments];
+        memberSectionAssignmentsRef.current = next;
+        return next;
+      });
+
+      return { ok: true, assignments: nextMemberAssignments };
+    },
+    [upsertSingleAssignmentInSupabase]
+  );
 
   // Member Management (Supabase-backed, church-scoped)
   const addMember = async (
@@ -2306,13 +4755,52 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       return { success: false, message: 'Member full name is required.' };
     }
 
-    const validGroupIds = new Set(serviceGroups.map(g => g.id));
-    const normalizedGroupId = toNullableUuid(input.groupId, validGroupIds);
-    if (input.groupId && input.groupId.trim() !== '' && !normalizedGroupId) {
+    const resolvedGroup = await resolveGroupIdInput(input.groupId);
+    if (!resolvedGroup.ok) {
       return {
         success: false,
-        message: 'Selected service group is not a valid Supabase group for this church.',
+        message: resolvedGroup.message || 'Invalid service group selected.',
       };
+    }
+
+    const resolvedSections = resolveDesiredSectionAssignments(
+      authorizedWorkspaceChurchId,
+      input.sectionAssignments,
+      input.customSections
+    );
+    if (!resolvedSections.ok) {
+      return {
+        success: false,
+        message: resolvedSections.message || 'Invalid custom section assignment selected.',
+      };
+    }
+
+    const normalizedDob = normalizeIsoDate(input.dateOfBirth);
+    if (input.dateOfBirth && input.dateOfBirth.trim() && !normalizedDob) {
+      return {
+        success: false,
+        message: 'Please provide a valid Date of Birth in YYYY-MM-DD format.',
+      };
+    }
+
+    const { dbPhone, dbNotes } = encodeMemberMeta({
+      whatsappNumber: input.whatsappNumber,
+      phone: input.phone,
+      residentialAddress: input.residentialAddress,
+      notes: input.notes,
+    });
+
+    const currentYear = new Date().getFullYear();
+    const todayIso = new Date().toISOString().split('T')[0];
+    let resolvedJoinedDate = todayIso;
+    if (
+      typeof input.joinedYear === 'number' &&
+      Number.isInteger(input.joinedYear) &&
+      input.joinedYear >= 1900 &&
+      input.joinedYear <= currentYear
+    ) {
+      resolvedJoinedDate =
+        input.joinedYear === currentYear ? todayIso : `${input.joinedYear}-01-01`;
     }
 
     const insertPayload = {
@@ -2320,13 +4808,14 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       // Omit member_code so the Supabase database trigger generates KT-000001 per church
       full_name: trimmedName,
       preferred_name: input.preferredName?.trim() || null,
-      phone: input.phone?.trim() || null,
+      phone: dbPhone,
       email: input.email?.trim() ? input.email.trim().toLowerCase() : null,
-      group_id: normalizedGroupId,
+      group_id: resolvedGroup.groupId,
       role_in_group: input.roleInGroup || 'Member',
-      joined_date: new Date().toISOString().split('T')[0],
+      joined_date: resolvedJoinedDate,
+      date_of_birth: normalizedDob,
       is_active: true,
-      notes: input.notes?.trim() || null,
+      notes: dbNotes,
     };
 
     try {
@@ -2344,19 +4833,63 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       }
 
       const created = mapDbMemberToChurchMember(data);
-      setDbMembers(prev => {
+      let hydratedAssignmentsMap: Record<string, string> = {};
+      let hydratedCustomSections: Record<string, string> = {};
+
+      if (Object.keys(resolvedSections.assignments).length > 0) {
+        const assignRes = await syncMemberAssignmentsInSupabase(
+          authorizedWorkspaceChurchId,
+          created.id,
+          resolvedSections.assignments
+        );
+        if (!assignRes.ok) {
+          setDbMembers((prev) => {
+            const next = [...prev, created].sort((a, b) => a.fullName.localeCompare(b.fullName));
+            membersRef.current = next;
+            return next;
+          });
+          return {
+            success: false,
+            member: created,
+            message: `${created.fullName} was registered (${created.memberCode}), but custom section assignments failed to save: ${assignRes.error}`,
+          };
+        }
+
+        const sectionById = new Map(
+          memberSectionsRef.current.map((s) => [s.id, s])
+        );
+        const optionById = new Map(
+          memberSectionOptionsRef.current.map((o) => [o.id, o])
+        );
+        for (const a of assignRes.assignments) {
+          const sec = sectionById.get(a.sectionId);
+          const opt = optionById.get(a.optionId);
+          if (sec && opt) {
+            hydratedAssignmentsMap[sec.id] = opt.id;
+            hydratedCustomSections[sec.name] = opt.name;
+          }
+        }
+      }
+
+      const hydratedMember: ChurchMember = {
+        ...created,
+        sectionAssignments: hydratedAssignmentsMap,
+        customSections: hydratedCustomSections,
+      };
+
+      setDbMembers((prev) => {
         const next = [...prev, created].sort((a, b) => a.fullName.localeCompare(b.fullName));
         membersRef.current = next;
         return next;
       });
       if (authUser?.isPlatformSuperAdmin) {
-        setAllMembers(prev => [...prev, created]);
+        setAllMembers((prev) => [...prev, hydratedMember]);
       }
 
       return {
         success: true,
-        member: created,
-        message: `${created.fullName} registered (${created.memberCode}).`,
+        member: hydratedMember,
+        message: `${hydratedMember.fullName} registered (${hydratedMember.memberCode}).`,
       };
     } catch (err) {
       return {
@@ -2380,7 +4913,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
 
     const existingMember = membersRef.current.find(
-      m => m.id === updates.id && m.churchId === authorizedWorkspaceChurchId
+      (m) => m.id === updates.id && m.churchId === authorizedWorkspaceChurchId
     );
     if (!existingMember) {
       return { success: false, message: 'Member record not found in your authorized church.' };
@@ -2402,36 +4935,109 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       patch.preferred_name = updates.preferredName?.trim() || null;
     }
 
-    if (updates.phone !== undefined) {
-      patch.phone = updates.phone?.trim() || null;
-    }
-
     if (updates.email !== undefined) {
       patch.email = updates.email?.trim() ? updates.email.trim().toLowerCase() : null;
     }
 
+    // Save Date of Birth directly to members.date_of_birth; never overwrite an existing DB date with an empty value
+    if (updates.dateOfBirth !== undefined) {
+      const rawDob = updates.dateOfBirth ? String(updates.dateOfBirth).trim() : '';
+      if (rawDob) {
+        const normalizedDob = normalizeIsoDate(rawDob);
+        if (!normalizedDob) {
+          return {
+            success: false,
+            message: 'Please provide a valid Date of Birth in YYYY-MM-DD format.',
+          };
+        }
+        patch.date_of_birth = normalizedDob;
+      }
+    }
+
+    if (
+      updates.whatsappNumber !== undefined ||
+      updates.phone !== undefined ||
+      updates.residentialAddress !== undefined ||
+      updates.notes !== undefined
+    ) {
+      const nextWhatsapp =
+        updates.whatsappNumber !== undefined ? updates.whatsappNumber : existingMember.whatsappNumber;
+      const nextPhone = updates.phone !== undefined ? updates.phone : existingMember.phone;
+      const nextAddress =
+        updates.residentialAddress !== undefined
+          ? updates.residentialAddress
+          : existingMember.residentialAddress;
+      const nextNotes = updates.notes !== undefined ? updates.notes : existingMember.notes;
+
+      // Preserve any unmigrated legacy tags ONLY if this was a notes-only edit and assignments weren't explicitly synced
+      const shouldPreserveLegacySections =
+        updates.sectionAssignments === undefined &&
+        updates.customSections === undefined &&
+        Object.keys(existingMember.customSections || {}).length > 0 &&
+        memberSectionAssignmentsRef.current.filter((a) => a.memberId === updates.id).length === 0;
+
+      const { dbPhone, dbNotes } = encodeMemberMeta({
+        whatsappNumber: nextWhatsapp,
+        phone: nextPhone,
+        residentialAddress: nextAddress,
+        notes: nextNotes,
+        preserveLegacySections: shouldPreserveLegacySections
+          ? existingMember.customSections
+          : undefined,
+      });
+      patch.phone = dbPhone;
+      patch.notes = dbNotes;
+    }
+
     if (updates.groupId !== undefined) {
-      const validGroupIds = new Set(serviceGroups.map(g => g.id));
-      const normalizedGroupId = toNullableUuid(updates.groupId, validGroupIds);
-      if (updates.groupId && updates.groupId.trim() !== '' && !normalizedGroupId) {
+      const resolvedGroup = await resolveGroupIdInput(updates.groupId);
+      if (!resolvedGroup.ok) {
         return {
           success: false,
-          message: 'Selected service group is not a valid Supabase group for this church.',
+          message: resolvedGroup.message || 'Invalid service group selected.',
         };
       }
-      patch.group_id = normalizedGroupId;
+      patch.group_id = resolvedGroup.groupId;
     }
 
     if (updates.roleInGroup !== undefined) {
       patch.role_in_group = updates.roleInGroup;
     }
 
+    if (
+      typeof updates.joinedYear === 'number' &&
+      Number.isInteger(updates.joinedYear) &&
+      updates.joinedYear >= 1900 &&
+      updates.joinedYear <= new Date().getFullYear()
+    ) {
+      const currentYear = new Date().getFullYear();
+      const existingYearPrefix = `${updates.joinedYear}-`;
+      if (!existingMember.joinedDate?.startsWith(existingYearPrefix)) {
+        patch.joined_date =
+          updates.joinedYear === currentYear
+            ? new Date().toISOString().split('T')[0]
+            : `${updates.joinedYear}-01-01`;
+      }
+    }
+
     if (typeof updates.isActive === 'boolean') {
       patch.is_active = updates.isActive;
     }
 
-    if (updates.notes !== undefined) {
-      patch.notes = updates.notes?.trim() || null;
+    let resolvedSectionMap: Record<string, string> | null = null;
+    if (updates.sectionAssignments !== undefined || updates.customSections !== undefined) {
+      const resolved = resolveDesiredSectionAssignments(
+        authorizedWorkspaceChurchId,
+        updates.sectionAssignments,
+        updates.customSections
+      );
+      if (!resolved.ok) {
+        return {
+          success: false,
+          message: resolved.message || 'Invalid custom section assignment selected.',
+        };
+      }
+      resolvedSectionMap = resolved.assignments;
     }
 
     try {
@@ -2450,24 +5056,39 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         };
       }
 
+      if (resolvedSectionMap !== null) {
+        const assignRes = await syncMemberAssignmentsInSupabase(
+          authorizedWorkspaceChurchId,
+          updates.id,
+          resolvedSectionMap
+        );
+        if (!assignRes.ok) {
+          return {
+            success: false,
+            message: assignRes.error || 'Member details updated, but section assignments failed.',
+          };
+        }
+      }
+
       const updatedMember = mapDbMemberToChurchMember(data);
-      setDbMembers(prev => {
+      setDbMembers((prev) => {
         const next = prev
-          .map(m => (m.id === updatedMember.id ? updatedMember : m))
+          .map((m) => (m.id === updatedMember.id ? updatedMember : m))
           .sort((a, b) => a.fullName.localeCompare(b.fullName));
         membersRef.current = next;
         return next;
       });
       if (authUser?.isPlatformSuperAdmin) {
-        setAllMembers(prev => prev.map(m => (m.id === updatedMember.id ? updatedMember : m)));
+        setAllMembers((prev) => prev.map((m) => (m.id === updatedMember.id ? updatedMember : m)));
       }
 
       const groupName = updatedMember.groupId
-        ? serviceGroups.find(g => g.id === updatedMember.groupId)?.name || 'General Congregation'
+        ? serviceGroupsRef.current.find((g) => g.id === updatedMember.groupId)?.name ||
+          'General Congregation'
         : 'General Congregation';
 
-      setAllAttendanceRecords(prev =>
-        prev.map(r =>
+      const updateMemberAttendance = (list: AttendanceRecord[]) =>
+        list.map((r) =>
           r.memberId === updatedMember.id
             ? {
                 ...r,
@@ -2477,8 +5098,13 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
                 groupName,
               }
             : r
-        )
-      );
+        );
+      setDbAttendanceRecords((prev) => {
+        const next = updateMemberAttendance(prev);
+        attendanceRecordsRef.current = next;
+        return next;
+      });
+      setAllAttendanceRecords(updateMemberAttendance);
 
       return {
         success: true,
@@ -2551,21 +5177,22 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
   };
 
-  // Sessions Management
-  const createSession = (sessionData: Omit<ServiceSession, 'id' | 'churchId'>): ServiceSession => {
-    const churchId = activeChurch?.id || authorizedWorkspaceChurchId || '';
-    const newSession: ServiceSession = {
-      ...sessionData,
-      id: `session-${Date.now().toString(36)}`,
-      churchId,
-    };
-    setAllSessions(prev => [newSession, ...prev]);
-    setCurrentSessionId(newSession.id);
-    return newSession;
+  // Sessions Management (Supabase-backed, church-scoped)
+  const createSession = async (
+    sessionData: Omit<ServiceSession, 'id' | 'churchId'>
+  ): Promise<{ success: boolean; session?: ServiceSession; message: string }> => {
+    if (!canRecordAttendance() || !authorizedWorkspaceChurchId) {
+      return {
+        success: false,
+        message: 'Only authorized Church Administrators or Attendance Officers can create sessions.',
+      };
+    }
+
+    return await insertServiceSessionInSupabase(authorizedWorkspaceChurchId, sessionData);
   };
 
-  // Check In Member
-  const checkInMember = (
+  // Check In Member (Supabase-backed: ensures real service_sessions row first, then inserts attendance_records)
+  const checkInMember = async (
     memberId: string,
     options?: {
       customTimeStr?: string;
@@ -2573,13 +5200,25 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       notes?: string;
       memberOverride?: ChurchMember;
     }
-  ) => {
+  ): Promise<{ success: boolean; record?: AttendanceRecord; message: string }> => {
+    if (!canRecordAttendance() || !authorizedWorkspaceChurchId) {
+      return {
+        success: false,
+        message: 'Only authorized church staff can record attendance check-ins.',
+      };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
+
     const member =
       options?.memberOverride ||
-      membersRef.current.find(m => m.id === memberId && m.churchId === activeChurch?.id) ||
+      membersRef.current.find(
+        m => m.id === memberId && m.churchId === authorizedWorkspaceChurchId
+      ) ||
       members.find(m => m.id === memberId);
 
-    if (!member) {
+    if (!member || member.churchId !== authorizedWorkspaceChurchId || !UUID_REGEX.test(member.id)) {
       return { success: false, message: 'Member record not found in this church workspace.' };
     }
 
@@ -2590,8 +5229,46 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       };
     }
 
-    const existing = attendanceRecords.find(
-      r => r.memberId === memberId && r.sessionId === currentSession.id
+    // Resolve or auto-create a real Supabase service_sessions UUID row before writing attendance_records
+    let activeSession: ServiceSession | undefined = serviceSessionsRef.current.find(
+      (s) =>
+        s.churchId === authorizedWorkspaceChurchId &&
+        UUID_REGEX.test(s.id) &&
+        s.id === currentSessionId
+    );
+
+    if (!activeSession) {
+      activeSession = serviceSessionsRef.current.find(
+        (s) => s.churchId === authorizedWorkspaceChurchId && UUID_REGEX.test(s.id)
+      );
+    }
+
+    if (!activeSession || !UUID_REGEX.test(activeSession.id)) {
+      const ensured = await ensureDefaultSessionForChurch(authorizedWorkspaceChurchId, {
+        name: currentSession.name,
+        date: currentSession.date,
+        startTime: currentSession.startTime,
+        doorsOpenTime: currentSession.doorsOpenTime,
+        location: currentSession.location,
+        targetAttendance: currentSession.targetAttendance,
+      });
+
+      if (!ensured.success || !ensured.session || !UUID_REGEX.test(ensured.session.id)) {
+        return {
+          success: false,
+          message:
+            ensured.message ||
+            'Could not create or load a valid service session in Supabase before check-in.',
+        };
+      }
+      activeSession = ensured.session;
+    }
+
+    const existing = attendanceRecordsRef.current.find(
+      r =>
+        r.churchId === authorizedWorkspaceChurchId &&
+        r.memberId === member.id &&
+        r.sessionId === activeSession!.id
     );
     if (existing) {
       return {
@@ -2601,18 +5278,31 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       };
     }
 
-    const group = member.groupId ? serviceGroups.find(g => g.id === member.groupId) : undefined;
+    const validGroupIds = new Set(
+      serviceGroupsRef.current
+        .filter((g) => g.churchId === authorizedWorkspaceChurchId)
+        .map((g) => g.id)
+    );
+    const validGroupUuid = toNullableUuid(member.groupId, validGroupIds);
+    const group = validGroupUuid
+      ? serviceGroupsRef.current.find(g => g.id === validGroupUuid)
+      : undefined;
     const callTimeMinutes = group ? group.callTimeMinutesBefore : 0;
 
     const now = new Date();
     let timeStr = options?.customTimeStr;
     let formattedTime: string;
+    let checkInTimestampIso = now.toISOString();
 
     if (timeStr) {
       const [h, m] = timeStr.split(':').map(Number);
       const ampm = h >= 12 ? 'PM' : 'AM';
       const displayHour = h % 12 === 0 ? 12 : h % 12;
       formattedTime = `${String(displayHour).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+      const customDate = new Date(`${activeSession.date}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`);
+      if (!Number.isNaN(customDate.getTime())) {
+        checkInTimestampIso = customDate.toISOString();
+      }
     } else {
       const hours = now.getHours();
       const mins = now.getMinutes();
@@ -2623,41 +5313,155 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
 
     const { status, diffMinutes } = calculatePunctuality(
-      currentSession.date,
+      activeSession.date,
       timeStr,
-      currentSession.startTime,
+      activeSession.startTime,
       callTimeMinutes
     );
 
-    const newRecord: AttendanceRecord = {
-      id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      churchId: member.churchId,
-      memberId: member.id,
-      memberName: member.fullName,
-      memberCode: member.memberCode,
-      groupId: member.groupId || 'general',
-      groupName: group?.name || 'General Congregation',
-      sessionId: currentSession.id,
-      date: currentSession.date,
-      checkInTimestamp: now.toISOString(),
-      checkInTimeFormatted: formattedTime,
-      arrivalDifferenceMinutes: diffMinutes,
-      punctualityStatus: status,
-      checkInMethod: options?.method || (isAttendanceOfficer ? 'Attendance Officer' : 'Usher Station'),
-      notes: options?.notes || '',
+    const checkInMethod: AttendanceRecord['checkInMethod'] =
+      options?.method || (isAttendanceOfficer ? 'Attendance Officer' : 'Usher Station');
+    const cleanNotes = options?.notes?.trim() || null;
+
+    const insertPayload: Record<string, unknown> = {
+      church_id: authorizedWorkspaceChurchId,
+      member_id: member.id,
+      session_id: activeSession.id,
+      group_id: validGroupUuid,
+      member_name: member.fullName,
+      member_code: member.memberCode,
+      group_name: group?.name || 'General Congregation',
+      attendance_date: activeSession.date,
+      check_in_timestamp: checkInTimestampIso,
+      check_in_time_formatted: formattedTime,
+      arrival_difference_minutes: diffMinutes,
+      punctuality_status: status,
+      check_in_method: checkInMethod,
+      noted: cleanNotes,
     };
 
-    setAllAttendanceRecords(prev => [newRecord, ...prev]);
+    try {
+      let result = await supabase
+        .from('attendance_records')
+        .insert(insertPayload)
+        .select('*')
+        .single();
 
-    return {
-      success: true,
-      record: newRecord,
-      message: `${member.fullName} checked in at ${formattedTime} (${status.replace('-', ' ')}).`,
-    };
+      // Defensive fallback if column is named 'notes' instead of 'noted'
+      if (result.error) {
+        const missingCol = extractMissingColumnName(result.error.message);
+        if (missingCol === 'noted') {
+          const altPayload: Record<string, unknown> = { ...insertPayload, notes: cleanNotes };
+          delete altPayload.noted;
+          result = await supabase
+            .from('attendance_records')
+            .insert(altPayload)
+            .select('*')
+            .single();
+        }
+      }
+
+      if (result.error || !result.data) {
+        const errCode = result.error?.code;
+        const errMsg = result.error?.message || 'Unable to save attendance record to Supabase.';
+
+        if (errCode === '23505' || /duplicate key/i.test(errMsg)) {
+          const { data: existingRows } = await supabase
+            .from('attendance_records')
+            .select('*')
+            .eq('church_id', authorizedWorkspaceChurchId)
+            .eq('session_id', activeSession.id)
+            .eq('member_id', member.id)
+            .limit(1);
+
+          const existingRow = existingRows?.[0] ? mapDbAttendanceToRecord(existingRows[0]) : undefined;
+          if (existingRow) {
+            setDbAttendanceRecords((prev) => {
+              if (prev.some((r) => r.id === existingRow.id)) return prev;
+              const next = [existingRow, ...prev];
+              attendanceRecordsRef.current = next;
+              return next;
+            });
+            return {
+              success: false,
+              record: existingRow,
+              message: `${member.fullName} is already checked in at ${existingRow.checkInTimeFormatted}.`,
+            };
+          }
+        }
+
+        console.error('[Supabase] Failed to insert attendance_records row:', errMsg);
+        return { success: false, message: errMsg };
+      }
+
+      const savedRecord = mapDbAttendanceToRecord(result.data);
+      setDbAttendanceRecords((prev) => {
+        if (prev.some((r) => r.id === savedRecord.id)) return prev;
+        const next = [savedRecord, ...prev];
+        attendanceRecordsRef.current = next;
+        return next;
+      });
+      if (authUser?.isPlatformSuperAdmin) {
+        setAllAttendanceRecords((prev) => [savedRecord, ...prev]);
+      }
+
+      return {
+        success: true,
+        record: savedRecord,
+        message: `${member.fullName} checked in at ${savedRecord.checkInTimeFormatted} (${savedRecord.punctualityStatus.replace('-', ' ')}).`,
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unexpected error saving attendance record.';
+      console.error('[Supabase] Check-in exception:', message);
+      return { success: false, message };
+    }
   };
 
-  const undoCheckIn = (recordId: string) => {
-    setAllAttendanceRecords(prev => prev.filter(r => r.id !== recordId));
+  const undoCheckIn = async (
+    recordId: string
+  ): Promise<{ success: boolean; message: string }> => {
+    if (!canRecordAttendance() || !authorizedWorkspaceChurchId) {
+      return {
+        success: false,
+        message: 'Only authorized church staff can remove attendance records.',
+      };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
+    if (!UUID_REGEX.test(recordId)) {
+      return { success: false, message: 'Invalid attendance record identifier.' };
+    }
+
+    try {
+      const { error } = await supabase
+        .from('attendance_records')
+        .delete()
+        .eq('id', recordId)
+        .eq('church_id', authorizedWorkspaceChurchId);
+
+      if (error) {
+        console.error('[Supabase] Failed to delete attendance_records row:', error.message);
+        return { success: false, message: error.message };
+      }
+
+      setDbAttendanceRecords((prev) => {
+        const next = prev.filter((r) => r.id !== recordId);
+        attendanceRecordsRef.current = next;
+        return next;
+      });
+      if (authUser?.isPlatformSuperAdmin) {
+        setAllAttendanceRecords((prev) => prev.filter((r) => r.id !== recordId));
+      }
+
+      return { success: true, message: 'Attendance check-in removed.' };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Failed to undo check-in.',
+      };
+    }
   };
 
   // Multi-Period Analytics Calculation Engine
@@ -2976,10 +5780,8 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const resetToDefaultData = () => {
     localStorage.removeItem(STORAGE_KEYS.SESSIONS);
     localStorage.removeItem(STORAGE_KEYS.ATTENDANCE);
+    localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
     localStorage.removeItem(STORAGE_KEYS.AI_REPORT);
-    setAllSessions(INITIAL_SESSIONS);
-    setCurrentSessionId(INITIAL_SESSIONS[0].id);
-    setAllAttendanceRecords(getInitialAttendanceRecords());
     setAiReport(null);
     setPendingVerification(null);
     if (authorizedWorkspaceChurchId) {
@@ -3047,12 +5849,23 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         removeOfficer,
 
         serviceGroups,
+        ensureServiceGroup,
         createGroup,
         updateGroup,
         deleteGroup,
         assignMemberToGroup,
         bulkAssignMembers,
         updateGroupCallTime,
+
+        memberSections,
+        isSectionsLoading,
+        sectionsError,
+        createMemberSection,
+        addOptionToMemberSection,
+        updateMemberSection,
+        updateMemberSectionOption,
+        removeMemberSection,
+        removeMemberSectionOption,
 
         members,
         isMembersLoading,
@@ -3069,6 +5882,9 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         createSession,
         attendanceRecords,
         todayRecords,
+        isAttendanceLoading,
+        attendanceError,
+        refreshAttendance,
         checkInMember,
         undoCheckIn,
 

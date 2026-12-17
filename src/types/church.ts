@@ -124,17 +124,49 @@ export interface ServiceSession {
   targetAttendance: number;
 }
 
+export interface CustomMemberSectionOption {
+  id: string;
+  sectionId: string;
+  churchId?: string;
+  name: string;
+  createdAt?: string;
+}
+
+export interface CustomMemberSection {
+  id: string;
+  churchId?: string;
+  name: string;
+  options: string[];
+  optionItems?: CustomMemberSectionOption[];
+  createdAt?: string;
+}
+
+export interface MemberSectionAssignment {
+  id: string;
+  churchId?: string;
+  memberId: string;
+  sectionId: string;
+  optionId: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface ChurchMember {
   id: string;
   churchId: string;
   memberCode: string;
   fullName: string;
   preferredName?: string | null;
+  whatsappNumber?: string | null;
   phone?: string | null;
   email?: string | null;
+  residentialAddress?: string | null;
+  dateOfBirth?: string | null;
   groupId: string | null;
-  roleInGroup: 'Member' | 'Leader' | 'Assistant' | 'Volunteer' | 'Pastor';
+  roleInGroup: 'Member' | 'Leader' | 'Assistant' | 'Pastor' | 'Other';
   joinedDate: string;
+  customSections?: Record<string, string>;
+  sectionAssignments?: Record<string, string>; // sectionId -> optionId
   avatarSeed?: string | null;
   isActive: boolean;
   notes?: string | null;
@@ -145,10 +177,16 @@ export interface ChurchMember {
 export interface CreateMemberInput {
   fullName: string;
   preferredName?: string;
+  whatsappNumber?: string;
   phone?: string;
   email?: string;
+  residentialAddress?: string;
+  dateOfBirth?: string | null;
   groupId?: string | null;
   roleInGroup: ChurchMember['roleInGroup'];
+  joinedYear?: number;
+  customSections?: Record<string, string>;
+  sectionAssignments?: Record<string, string>; // sectionId -> optionId
   notes?: string;
 }
 
@@ -156,10 +194,16 @@ export interface UpdateMemberInput {
   id: string;
   fullName?: string;
   preferredName?: string | null;
+  whatsappNumber?: string | null;
   phone?: string | null;
   email?: string | null;
+  residentialAddress?: string | null;
+  dateOfBirth?: string | null;
   groupId?: string | null;
   roleInGroup?: ChurchMember['roleInGroup'];
+  joinedYear?: number;
+  customSections?: Record<string, string>;
+  sectionAssignments?: Record<string, string>; // sectionId -> optionId
   isActive?: boolean;
   notes?: string | null;
 }

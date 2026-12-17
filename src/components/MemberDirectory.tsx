@@ -6,6 +6,8 @@ import {
   Users,
   Mail,
   Phone,
+  MessageCircle,
+  MapPin,
   UserX,
   UserCheck,
   AlertCircle,
@@ -71,8 +73,15 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
         m.fullName.toLowerCase().includes(q) ||
         (m.preferredName || '').toLowerCase().includes(q) ||
         m.memberCode.toLowerCase().includes(q) ||
+        (m.whatsappNumber || '').toLowerCase().includes(q) ||
         (m.phone || '').toLowerCase().includes(q) ||
-        (m.email || '').toLowerCase().includes(q)
+        (m.email || '').toLowerCase().includes(q) ||
+        (m.residentialAddress || '').toLowerCase().includes(q) ||
+        (m.joinedDate || '').toLowerCase().includes(q) ||
+        (m.dateOfBirth || '').toLowerCase().includes(q) ||
+        Object.entries(m.customSections || {}).some(
+          ([sec, val]) => sec.toLowerCase().includes(q) || val.toLowerCase().includes(q)
+        )
       );
     });
   }, [members, statusFilter, selectedGroup, selectedRole, searchQuery]);
@@ -180,7 +189,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search name, preferred name, KT code, phone, or email..."
+              placeholder="Search name, code, WhatsApp, phone, email, or address..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -212,9 +221,9 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
               <option value="all">All Roles</option>
               <option value="Leader">Leader</option>
               <option value="Assistant">Assistant</option>
-              <option value="Volunteer">Volunteer</option>
               <option value="Pastor">Pastor</option>
               <option value="Member">Member</option>
+              <option value="Other">Other</option>
             </select>
           </div>
 
@@ -317,6 +326,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
                         )}
                         <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                           {member.memberCode} · {member.roleInGroup}
+                          {member.joinedDate ? ` · Joined ${member.joinedDate.slice(0, 4)}` : ''}
                         </div>
                       </div>
                     </div>
@@ -355,11 +365,22 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className={member.phone ? '' : 'italic text-slate-400'}>
-                        {member.phone || 'No phone on file'}
+                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className={member.whatsappNumber ? '' : 'italic text-slate-400'}>
+                        {member.whatsappNumber
+                          ? `WhatsApp: ${member.whatsappNumber}`
+                          : member.phone
+                          ? 'No WhatsApp on file'
+                          : 'No WhatsApp / phone on file'}
                       </span>
                     </div>
+
+                    {member.phone && (
+                      <div className="flex items-center gap-2">
+                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>Other: {member.phone}</span>
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -367,6 +388,27 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
                         {member.email || 'No email on file'}
                       </span>
                     </div>
+
+                    {member.residentialAddress && (
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{member.residentialAddress}</span>
+                      </div>
+                    )}
+
+                    {member.customSections && Object.keys(member.customSections).length > 0 && (
+                      <div className="pt-1 flex flex-wrap gap-1.5">
+                        {Object.entries(member.customSections).map(([secName, secVal]) => (
+                          <span
+                            key={secName}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/60 text-[11px] text-indigo-800 dark:text-indigo-200"
+                          >
+                            <span className="font-medium">{secName}:</span>
+                            <span className="font-semibold">{secVal}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 

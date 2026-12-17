@@ -13,7 +13,7 @@ export const GroupManagementModule: React.FC = () => {
   const {
     serviceGroups,
     members,
-    createGroup,
+    ensureServiceGroup,
     updateGroup,
     deleteGroup,
     assignMemberToGroup,
@@ -54,34 +54,48 @@ export const GroupManagementModule: React.FC = () => {
   const [newLeadPhone, setNewLeadPhone] = useState('');
   const [newCallBuffer, setNewCallBuffer] = useState<number>(30);
   const [newMeetingFrequency, setNewMeetingFrequency] = useState('Weekly Sunday morning service');
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
 
-  const handleCreateGroupSubmit = (e: React.FormEvent) => {
+  const handleCreateGroupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newGroupName.trim() || !newLeadName.trim()) return;
+    if (!newGroupName.trim() || !newLeadName.trim() || isCreatingGroup) return;
 
-    const created = createGroup({
-      name: newGroupName.trim(),
-      category: newCategory,
-      description: newDescription.trim() || 'Ministry service group dedicated to sanctuary excellence.',
-      leadName: newLeadName.trim(),
-      leadPhone: newLeadPhone.trim() || '(555) 000-0000',
-      callTimeMinutesBefore: Number(newCallBuffer),
-      colorTheme: 'blue',
-      accentHex: '#2563EB',
-      meetingFrequency: newMeetingFrequency.trim(),
-    });
+    setIsCreatingGroup(true);
+    try {
+      const res = await ensureServiceGroup({
+        name: newGroupName.trim(),
+        category: newCategory,
+        description: newDescription.trim() || 'Ministry service group dedicated to sanctuary excellence.',
+        leadName: newLeadName.trim(),
+        leadPhone: newLeadPhone.trim() || '',
+        callTimeMinutesBefore: Number(newCallBuffer),
+        colorTheme: 'blue',
+        accentHex: '#2563EB',
+        meetingFrequency: newMeetingFrequency.trim(),
+      });
 
-    setIsCreateModalOpen(false);
-    setNewGroupName('');
-    setNewDescription('');
-    setNewLeadName('');
-    setNewLeadPhone('');
-    setActiveManageGroup(created);
-    setTransferActionFeedback({
-      type: 'success',
-      text: `Service group "${created.name}" created successfully.`,
-    });
-    setTimeout(() => setTransferActionFeedback(null), 4000);
+      if (!res.success || !res.group) {
+        setTransferActionFeedback({
+          type: 'error',
+          text: res.message || 'Unable to create service group.',
+        });
+        return;
+      }
+
+      setIsCreateModalOpen(false);
+      setNewGroupName('');
+      setNewDescription('');
+      setNewLeadName('');
+      setNewLeadPhone('');
+      setActiveManageGroup(res.group);
+      setTransferActionFeedback({
+        type: 'success',
+        text: `Service group "${res.group.name}" created successfully.`,
+      });
+      setTimeout(() => setTransferActionFeedback(null), 4000);
+    } finally {
+      setIsCreatingGroup(false);
+    }
   };
 
   const handleEditGroupSubmit = (e: React.FormEvent) => {
@@ -159,6 +173,8 @@ export const GroupManagementModule: React.FC = () => {
           m.fullName.toLowerCase().includes(q) ||
           (m.preferredName || '').toLowerCase().includes(q) ||
           m.memberCode.toLowerCase().includes(q) ||
+          (m.whatsappNumber || '').toLowerCase().includes(q) ||
+          (m.phone || '').toLowerCase().includes(q) ||
           (m.email || '').toLowerCase().includes(q)
         );
       })
@@ -584,16 +600,18 @@ export const GroupManagementModule: React.FC = () => {
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
+                  disabled={isCreatingGroup}
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 text-slate-500 hover:text-slate-800"
+                  className="px-4 py-2 text-slate-500 hover:text-slate-800 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs"
+                  disabled={isCreatingGroup}
+                  className="px-4 py-2 font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-xs"
                 >
-                  Create Service Group
+                  {isCreatingGroup ? 'Creating...' : 'Create Service Group'}
                 </button>
               </div>
             </form>

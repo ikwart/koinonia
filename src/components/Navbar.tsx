@@ -209,11 +209,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               onChange={(e) => setCurrentSessionId(e.target.value)}
               className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
             >
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({formatTime12h(s.startTime)} · {s.date})
+              {sessions.length === 0 ? (
+                <option value={currentSession.id}>
+                  {currentSession.name} ({formatTime12h(currentSession.startTime)} · {currentSession.date})
                 </option>
-              ))}
+              ) : (
+                sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({formatTime12h(s.startTime)} · {s.date})
+                  </option>
+                ))
+              )}
             </select>
             {isChurchAdmin && (
               <button
