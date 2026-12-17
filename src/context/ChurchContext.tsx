@@ -319,6 +319,7 @@ interface ChurchContextType {
 
   // AI & Reports
   aiReport: AIInsightReport | null;
+  aiReportError: string | null;
   isGeneratingReport: boolean;
   generateAIReport: () => Promise<void>;
   exportAttendanceCSV: (filterGroupId?: string) => void;
@@ -1169,9 +1170,16 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   });
 
   const [aiReport, setAiReport] = useState<AIInsightReport | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.AI_REPORT);
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.AI_REPORT);
+      if (!saved) return null;
+      const parsed = JSON.parse(saved) as AIInsightReport;
+      return parsed && parsed.churchId && UUID_REGEX.test(parsed.churchId) ? parsed : null;
+    } catch {
+      return null;
+    }
   });
+  const [aiReportError, setAiReportError] = useState<string | null>(null);
 
   const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
 
@@ -1693,7 +1701,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [currentSessionId]);
 
   useEffect(() => {
-    if (aiReport) {
+    if (aiReport && aiReport.churchId) {
       localStorage.setItem(STORAGE_KEYS.AI_REPORT, JSON.stringify(aiReport));
     } else {
       localStorage.removeItem(STORAGE_KEYS.AI_REPORT);
@@ -1751,6 +1759,18 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
     return null;
   }, [authUser, activeChurch, authorizedChurch]);
+
+  // Clear stale AI insight reports when workspace changes or user logs out
+  useEffect(() => {
+    setAiReportError(null);
+    setAiReport((prev) => {
+      if (!prev) return null;
+      if (!authorizedWorkspaceChurchId || prev.churchId !== authorizedWorkspaceChurchId) {
+        return null;
+      }
+      return prev;
+    });
+  }, [authorizedWorkspaceChurchId]);
 
   const insertServiceSessionInSupabase = useCallback(
     async (
@@ -3505,9 +3525,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setAllGroups([]);
       setAllSessions([]);
       setAllAttendanceRecords([]);
+      setAiReport(null);
+      setAiReportError(null);
       localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
       localStorage.removeItem(STORAGE_KEYS.OFFICERS);
       localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+      localStorage.removeItem(STORAGE_KEYS.AI_REPORT);
       navigate('/sign-out');
     }
   };
@@ -6101,63 +6124,150 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     [attendanceRecords, members, serviceGroups, currentSession.date]
   );
 
-  // AI Report Generator
+  // AI Report Generator (Authenticated, Church-Scoped, Rate-Limited Server API)
   const generateAIReport = async () => {
+    if (isGeneratingReport) return;
+    setAiReportError(null);
+
+    if (!isSupabaseConfigured || !supabase) {
+      setAiReportError(supabaseConfigError || 'Authentication service is not configured.');
+      return;
+    }
+
+    if (!authorizedWorkspaceChurchId || (!isChurchAdmin && !isAttendanceOfficer)) {
+      setAiReportError(
+        'Only active Church Administrators and Attendance Officers can generate AI insights for their church.'
+      );
+      return;
+    }
+
     setIsGeneratingReport(true);
     try {
-      const groupSummaries = serviceGroups.map(group => {
-        const groupMembers = members.filter(m => m.groupId === group.id && m.isActive);
-        const checkedIn = todayRecords.filter(r => r.groupId === group.id);
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+
+      if (sessionError || !accessToken) {
+        setAiReportError('Your session has expired. Please sign in again to generate AI insights.');
+        return;
+      }
+
+      const groupSummaries = serviceGroups.map((group) => {
+        const groupMembers = members.filter((m) => m.groupId === group.id && m.isActive);
+        const checkedIn = todayRecords.filter((r) => r.groupId === group.id);
         const onTime = checkedIn.filter(
-          r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
+          (r) => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
         );
         const avgDelta =
           checkedIn.length > 0
-            ? Math.round(checkedIn.reduce((acc, r) => acc + r.arrivalDifferenceMinutes, 0) / checkedIn.length)
+            ? Math.round(
+                checkedIn.reduce((acc, r) => acc + r.arrivalDifferenceMinutes, 0) / checkedIn.length
+              )
             : 0;
 
         return {
+          groupId: group.id,
           groupName: group.name,
           callTimeMinutesBefore: group.callTimeMinutesBefore,
           totalMembers: groupMembers.length,
           checkedInCount: checkedIn.length,
           attendanceRatePct:
-            groupMembers.length > 0 ? Math.round((checkedIn.length / groupMembers.length) * 100) : 0,
-          onTimeRatePct: checkedIn.length > 0 ? Math.round((onTime.length / checkedIn.length) * 100) : 0,
-          avgArrivalDeltaMinutes: avgDelta,
+            groupMembers.length > 0
+              ? Math.min(100, Math.round((checkedIn.length / groupMembers.length) * 100))
+              : 0,
+          onTimeRatePct:
+            checkedIn.length > 0
+              ? Math.min(100, Math.round((onTime.length / checkedIn.length) * 100))
+              : 0,
+          avgArrivalDeltaMinutes: Math.max(-360, Math.min(360, avgDelta)),
         };
       });
 
       const totalChecked = todayRecords.length;
-      const totalMembers = members.filter(m => m.isActive).length;
+      const totalMembers = members.filter((m) => m.isActive).length;
       const onTimeOverall = todayRecords.filter(
-        r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
+        (r) => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
       ).length;
 
       const payload = {
-        churchName: activeChurch?.name || 'Koinonia Church',
+        churchId: authorizedWorkspaceChurchId,
+        sessionId: UUID_REGEX.test(currentSession.id) ? currentSession.id : undefined,
         sessionName: currentSession.name,
         serviceStartTime: currentSession.startTime,
         date: currentSession.date,
         totalChecked,
         totalMembers,
-        punctualityPct: totalChecked > 0 ? Math.round((onTimeOverall / totalChecked) * 100) : 0,
+        punctualityPct:
+          totalChecked > 0 ? Math.min(100, Math.round((onTimeOverall / totalChecked) * 100)) : 0,
         groupSummaries,
         historicalTrendCount: HISTORICAL_SUNDAYS.length,
       };
 
       const response = await fetch('/api/ai-insights', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify(payload),
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        setAiReport(data);
+      let parsedResponse: Record<string, unknown> | null = null;
+      try {
+        parsedResponse = (await response.json()) as Record<string, unknown>;
+      } catch {
+        parsedResponse = null;
       }
+
+      if (!response.ok) {
+        const serverMessage =
+          (typeof parsedResponse?.error === 'string' && parsedResponse.error) ||
+          (typeof parsedResponse?.message === 'string' && parsedResponse.message) ||
+          '';
+
+        if (response.status === 401) {
+          setAiReportError(
+            serverMessage || 'Your sign-in session is invalid or expired. Please sign in again.'
+          );
+        } else if (response.status === 403) {
+          setAiReportError(
+            serverMessage || 'You are not authorized to generate AI insights for this church.'
+          );
+        } else if (response.status === 429) {
+          setAiReportError(
+            serverMessage ||
+              'You have reached the temporary limit for AI insights requests. Please wait a few minutes and try again.'
+          );
+        } else {
+          setAiReportError(
+            serverMessage || 'Unable to generate AI insights right now. Please try again shortly.'
+          );
+        }
+        return;
+      }
+
+      if (
+        !parsedResponse ||
+        typeof parsedResponse.summary !== 'string' ||
+        !Array.isArray(parsedResponse.highlights) ||
+        !Array.isArray(parsedResponse.groupAnalysis) ||
+        !Array.isArray(parsedResponse.bottlenecks) ||
+        !Array.isArray(parsedResponse.pastoralRecommendations)
+      ) {
+        setAiReportError('Received an incomplete response from the AI insights service.');
+        return;
+      }
+
+      setAiReport({
+        ...(parsedResponse as unknown as AIInsightReport),
+        churchId:
+          typeof parsedResponse.churchId === 'string'
+            ? parsedResponse.churchId
+            : authorizedWorkspaceChurchId,
+      });
     } catch {
-      // Graceful fallback
+      setAiReportError(
+        'Unable to reach the AI insights service. Please check your connection and try again.'
+      );
     } finally {
       setIsGeneratingReport(false);
     }
@@ -6336,6 +6446,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         getAnalyticsForPeriod,
 
         aiReport,
+        aiReportError,
         isGeneratingReport,
         generateAIReport,
         exportAttendanceCSV,

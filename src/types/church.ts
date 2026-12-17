@@ -249,6 +249,7 @@ export interface HistoricalSundaySummary {
 }
 
 export interface AIInsightReport {
+  churchId?: string;
   summary: string;
   highlights: string[];
   groupAnalysis: {

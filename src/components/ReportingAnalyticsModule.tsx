@@ -22,13 +22,14 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
     getAnalyticsForPeriod,
     exportAttendanceCSV,
     isChurchAdmin,
-    isSuperAdmin,
+    isAttendanceOfficer,
     aiReport,
+    aiReportError,
     isGeneratingReport,
     generateAIReport,
   } = useChurch();
 
-  const canGenerateBrief = isChurchAdmin || isSuperAdmin;
+  const canGenerateBrief = isChurchAdmin || isAttendanceOfficer;
 
   const [selectedPeriod, setSelectedPeriod] = useState<AnalyticsPeriod>('8w');
   const [customStart, setCustomStart] = useState<string>('2026-09-21');
@@ -562,6 +563,13 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
               )}
             </button>
           </div>
+
+          {aiReportError && (
+            <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{aiReportError}</span>
+            </div>
+          )}
 
           {aiReport ? (
             <div className="mt-4 pt-4 border-t border-blue-100 dark:border-slate-800 space-y-4 text-xs">
