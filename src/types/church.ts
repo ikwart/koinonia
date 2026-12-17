@@ -81,12 +81,16 @@ export interface AuthAccountRecord {
 export interface AttendanceOfficer {
   id: string;
   churchId: string;
+  userId?: string | null;
   fullName: string;
   email: string;
-  phone: string;
+  phone?: string;
+  role?: 'attendance_officer';
   status: 'active' | 'invited' | 'inactive';
   assignedStation: string;
+  invitationAccepted: boolean;
   addedAt: string;
+  createdAt?: string;
 }
 
 export interface PlatformSettings {

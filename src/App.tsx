@@ -5,6 +5,7 @@ import {
   SignInPage,
   RegisterChurchPage,
   VerifyEmailAndOnboardingPage,
+  AcceptOfficerInvitePage,
   ForgotPasswordPage,
   ResetPasswordPage,
   SignOutPage,
@@ -311,6 +312,9 @@ function AppRouter() {
   }
   if (normalizedPath === '/verify-email') {
     return <VerifyEmailAndOnboardingPage />;
+  }
+  if (normalizedPath === '/accept-invite') {
+    return <AcceptOfficerInvitePage />;
   }
   if (normalizedPath === '/forgot-password') {
     return <ForgotPasswordPage />;

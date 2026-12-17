@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useChurch } from '../context/ChurchContext';
 import {
   Clock,
@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   RefreshCw,
   Loader2,
+  UserCheck,
+  MapPin,
 } from 'lucide-react';
 
 const AuthShell: React.FC<{
@@ -654,6 +656,7 @@ export const VerifyEmailAndOnboardingPage: React.FC = () => {
     retryPendingRegistration,
     completeRegistrationFromSession,
     clearPendingRegistration,
+    inspectPendingOfficerInvitation,
     signOut,
     navigate,
   } = useChurch();
@@ -661,10 +664,61 @@ export const VerifyEmailAndOnboardingPage: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [isCheckingInvite, setIsCheckingInvite] = useState(false);
+  const [pendingInviteFound, setPendingInviteFound] = useState<{
+    churchName: string;
+    assignedStation: string;
+    invitedEmail: string;
+  } | null>(null);
 
   const [fallbackAdminName, setFallbackAdminName] = useState(authUser?.fullName || '');
   const [fallbackChurchName, setFallbackChurchName] = useState('');
   const [fallbackPhone, setFallbackPhone] = useState(authUser?.phone || '');
+
+  useEffect(() => {
+    let active = true;
+    const shouldCheckInvite =
+      isAuthenticated &&
+      Boolean(authUser) &&
+      !authUser?.membership &&
+      !isSuperAdmin &&
+      Boolean(authUser?.isEmailVerified) &&
+      !pendingRegistration;
+
+    if (!shouldCheckInvite) {
+      setPendingInviteFound(null);
+      setIsCheckingInvite(false);
+      return;
+    }
+
+    setIsCheckingInvite(true);
+    void inspectPendingOfficerInvitation()
+      .then((res) => {
+        if (!active) return;
+        if (res.success && res.hasPending && res.invitation) {
+          setPendingInviteFound({
+            churchName: res.invitation.churchName,
+            assignedStation: res.invitation.assignedStation,
+            invitedEmail: res.invitation.invitedEmail,
+          });
+        } else {
+          setPendingInviteFound(null);
+        }
+      })
+      .finally(() => {
+        if (active) setIsCheckingInvite(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isAuthenticated,
+    authUser,
+    isSuperAdmin,
+    pendingRegistration,
+    inspectPendingOfficerInvitation,
+  ]);
 
   const handleResend = async () => {
     if (isBusy) return;
@@ -951,6 +1005,70 @@ export const VerifyEmailAndOnboardingPage: React.FC = () => {
                 type="button"
                 onClick={() => void signOut()}
                 className="font-semibold text-slate-500 hover:text-rose-600"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </AuthShell>
+      );
+    }
+
+    // Confirmed email without local pending draft: check if this user has a pending Attendance Officer invitation
+    if (isCheckingInvite) {
+      return (
+        <AuthShell
+          title="Checking your account invitations"
+          subtitle={`Verifying whether ${authUser.email} has a pending church invitation...`}
+        >
+          <div className="py-10 flex flex-col items-center gap-3 text-center">
+            <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+            <p className="text-xs font-medium text-slate-600">Checking church invitations...</p>
+          </div>
+        </AuthShell>
+      );
+    }
+
+    if (pendingInviteFound) {
+      return (
+        <AuthShell
+          title="Attendance Officer invitation found"
+          subtitle={`You have been invited to join ${pendingInviteFound.churchName}.`}
+        >
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-950 space-y-2">
+              <div className="font-semibold flex items-center gap-1.5 text-blue-900">
+                <UserCheck className="w-4 h-4 text-blue-600" />
+                <span>Pending Church Invitation</span>
+              </div>
+              <div>
+                <span className="font-semibold">Church:</span> {pendingInviteFound.churchName}
+              </div>
+              <div>
+                <span className="font-semibold">Role:</span> Attendance Officer
+              </div>
+              <div>
+                <span className="font-semibold">Assigned Station:</span> {pendingInviteFound.assignedStation}
+              </div>
+              <div>
+                <span className="font-semibold">Verified Email:</span> {authUser.email}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate('/accept-invite')}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
+            >
+              <span>Review &amp; Accept Invitation</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="text-xs font-semibold text-slate-500 hover:text-rose-600"
               >
                 Sign Out
               </button>
@@ -1367,6 +1485,449 @@ export const SignOutPage: React.FC = () => {
             className="flex-1 py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
           >
             Public Homepage
+          </button>
+        </div>
+      </div>
+    </AuthShell>
+  );
+};
+
+export const AcceptOfficerInvitePage: React.FC = () => {
+  const {
+    authUser,
+    isAuthenticated,
+    isAuthLoading,
+    isSuperAdmin,
+    isInviteCallbackFlow,
+    inspectPendingOfficerInvitation,
+    acceptOfficerInvitation,
+    updateAccountPassword,
+    signOut,
+    navigate,
+  } = useChurch();
+
+  const [isInspecting, setIsInspecting] = useState(false);
+  const [inspectResult, setInspectResult] = useState<Awaited<
+    ReturnType<typeof inspectPendingOfficerInvitation>
+  > | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isAccepting, setIsAccepting] = useState(false);
+
+  const runInspection = useCallback(async () => {
+    if (!isAuthenticated || !authUser || isSuperAdmin || !authUser.isEmailVerified) {
+      return;
+    }
+    setIsInspecting(true);
+    setActionError(null);
+    try {
+      const res = await inspectPendingOfficerInvitation();
+      setInspectResult(res);
+      if (!res.success && res.message) {
+        setActionError(res.message);
+      }
+    } finally {
+      setIsInspecting(false);
+    }
+  }, [isAuthenticated, authUser, isSuperAdmin, inspectPendingOfficerInvitation]);
+
+  useEffect(() => {
+    void runInspection();
+  }, [runInspection]);
+
+  const handleAcceptInvitation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isAccepting) return;
+    setActionError(null);
+
+    if (newPassword || confirmPassword) {
+      if (newPassword.length < 8) {
+        setActionError('Password must be at least 8 characters long.');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setActionError('Password and confirmation do not match.');
+        return;
+      }
+      setIsAccepting(true);
+      try {
+        const pwdRes = await updateAccountPassword(newPassword);
+        if (!pwdRes.success) {
+          setActionError(pwdRes.message);
+          setIsAccepting(false);
+          return;
+        }
+      } catch {
+        setActionError('Unable to update password before activating invitation.');
+        setIsAccepting(false);
+        return;
+      }
+    } else {
+      setIsAccepting(true);
+    }
+
+    try {
+      const res = await acceptOfficerInvitation();
+      if (!res.success) {
+        setActionError(res.message);
+      }
+    } finally {
+      setIsAccepting(false);
+    }
+  };
+
+  if (isAuthLoading) {
+    return (
+      <AuthShell
+        title="Verifying your invitation"
+        subtitle="Restoring your secure invitation session..."
+      >
+        <div className="py-10 flex flex-col items-center gap-3 text-center">
+          <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+          <p className="text-xs font-medium text-slate-600">Checking authentication status...</p>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (!isAuthenticated || !authUser) {
+    return (
+      <AuthShell
+        title="Accept Attendance Officer Invitation"
+        subtitle="Open the invitation link from your email, or sign in with the invited email address."
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-950 space-y-1.5">
+            <div className="font-semibold">Secure Invitation Verification Required</div>
+            <p className="text-blue-800">
+              For security, you must open your personal invitation link from your email inbox or sign in with the invited email address before activating Attendance Officer access.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/sign-in')}
+              className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              <span>Sign In</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="flex-1 py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Homepage
+            </button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (isSuperAdmin) {
+    return (
+      <AuthShell
+        title="Platform Administrator Session"
+        subtitle="Platform Super Administrators manage churches from the Platform Console."
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+            Signed in as <span className="font-semibold">{authUser.email}</span> (Platform Super Administrator). Sign out before opening an Attendance Officer invitation for a separate account.
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/platform')}
+              className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              <span>Open Platform Console</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (!authUser.isEmailVerified) {
+    return (
+      <AuthShell
+        title="Verify your email address"
+        subtitle={`Email confirmation is required for ${authUser.email} before accepting an invitation.`}
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Please open the confirmation link sent to <span className="font-semibold">{authUser.email}</span> and then return to this page.
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/verify-email')}
+              className="flex-1 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            >
+              Email Verification Page
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (isInspecting || !inspectResult) {
+    return (
+      <AuthShell
+        title="Checking your invitation"
+        subtitle={`Looking up pending Attendance Officer invitations for ${authUser.email}...`}
+      >
+        <div className="py-10 flex flex-col items-center gap-3 text-center">
+          <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+          <p className="text-xs font-medium text-slate-600">Validating invitation status...</p>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (inspectResult.alreadyMember && inspectResult.existingMembership) {
+    const existing = inspectResult.existingMembership;
+    return (
+      <AuthShell
+        title="Account Already Linked to a Church"
+        subtitle="Each Koinonia Time account can belong to only one church."
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+            <div className="font-semibold">One-Church-Per-User Policy</div>
+            <p>
+              <span className="font-semibold">{authUser.email}</span> is already linked to{' '}
+              <span className="font-semibold">{existing.churchName}</span> ({existing.role.replace('_', ' ')} · {existing.status}).
+              To accept an invitation for another church, sign out and use a separate email address.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            {existing.status === 'active' && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    existing.role === 'attendance_officer'
+                      ? `/app/${existing.churchSlug}/attendance`
+                      : `/app/${existing.churchSlug}`
+                  )
+                }
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              >
+                <span>Open My Church</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="flex-1 py-2.5 px-4 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (inspectResult.hasPending && inspectResult.invitation) {
+    const invitation = inspectResult.invitation;
+    return (
+      <AuthShell
+        title="Activate Attendance Officer Access"
+        subtitle={`You have been invited to serve at ${invitation.churchName}.`}
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleAcceptInvitation} className="space-y-5">
+          {actionError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{actionError}</span>
+            </div>
+          )}
+
+          <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-blue-200/70">
+              <span className="font-bold text-blue-950 text-sm flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-blue-600" />
+                <span>{invitation.churchName}</span>
+              </span>
+              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
+                Pending Invitation
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
+              <div className="flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>
+                  <span className="font-semibold">Role:</span> Attendance Officer
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>
+                  <span className="font-semibold">Station:</span> {invitation.assignedStation}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-slate-700">
+              <Mail className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>
+                <span className="font-semibold">Verified Email:</span> {authUser.email}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div>
+              <div className="text-xs font-bold text-slate-900">
+                {isInviteCallbackFlow
+                  ? 'Set a Password for Future Sign-Ins'
+                  : 'Set or Update Password (Optional)'}
+              </div>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                {isInviteCallbackFlow
+                  ? 'First-time invited officers can set a password below to sign in anytime with email and password. Leave blank if you already have a Koinonia Time password.'
+                  : 'Leave blank to keep your existing password, or enter a new password below.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Password
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="password"
+                    minLength={8}
+                    disabled={isAccepting}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="password"
+                    minLength={8}
+                    disabled={isAccepting}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isAccepting}
+            className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl transition-colors shadow-sm"
+          >
+            {isAccepting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Activating Attendance Officer Access...</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Accept Invitation &amp; Open Check-In Desk</span>
+              </>
+            )}
+          </button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              disabled={isAccepting}
+              onClick={() => void signOut()}
+              className="text-xs font-semibold text-slate-500 hover:text-rose-600"
+            >
+              Sign Out &amp; Use Another Account
+            </button>
+          </div>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell
+      title="No Pending Invitation Found"
+      subtitle={`No pending Attendance Officer invitation was found for ${authUser.email}.`}
+    >
+      <div className="space-y-4">
+        {actionError && (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{actionError}</span>
+          </div>
+        )}
+
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+          <p>
+            If your Church Administrator recently sent you an invitation, verify that you are signed in with the exact invited email address (<span className="font-semibold">{authUser.email}</span>), or ask your administrator to resend the invitation.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <button
+            type="button"
+            onClick={() => void runInspection()}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Check Again</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/register')}
+            className="flex-1 py-2.5 px-4 text-xs font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg"
+          >
+            Register a Church
+          </button>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="py-2.5 px-4 text-xs font-semibold text-slate-600 hover:text-rose-600"
+          >
+            Sign Out
           </button>
         </div>
       </div>

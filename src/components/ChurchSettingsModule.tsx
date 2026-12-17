@@ -14,6 +14,12 @@ import {
   Edit3,
   Play,
   Star,
+  RefreshCw,
+  Send,
+  Loader2,
+  MapPin,
+  Ban,
+  RotateCcw,
 } from 'lucide-react';
 
 export const ChurchSettingsModule: React.FC = () => {
@@ -27,9 +33,14 @@ export const ChurchSettingsModule: React.FC = () => {
     setPrimaryChurchTiming,
     startSessionFromTiming,
     officers,
-    addOfficer,
-    updateOfficerStatus,
-    removeOfficer,
+    isOfficersLoading,
+    officersError,
+    refreshOfficers,
+    inviteOfficer,
+    resendOfficerInvitation,
+    deactivateOfficer,
+    reactivateOfficer,
+    updateOfficerStation,
     navigate,
   } = useChurch();
 
@@ -52,12 +63,19 @@ export const ChurchSettingsModule: React.FC = () => {
   const [openSessionImmediately, setOpenSessionImmediately] = useState(true);
   const [timingFeedback, setTimingFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  // Officer invitation form
+  // Officer invitation form & actions state
   const [officerName, setOfficerName] = useState('');
   const [officerEmail, setOfficerEmail] = useState('');
-  const [officerPhone, setOfficerPhone] = useState('');
   const [officerStation, setOfficerStation] = useState('Main Sanctuary North Doors');
-  const [officerFeedback, setOfficerFeedback] = useState<string | null>(null);
+  const [isInvitingOfficer, setIsInvitingOfficer] = useState(false);
+  const [busyOfficerId, setBusyOfficerId] = useState<string | null>(null);
+  const [confirmDeactivateOfficerId, setConfirmDeactivateOfficerId] = useState<string | null>(null);
+  const [editingStationOfficerId, setEditingStationOfficerId] = useState<string | null>(null);
+  const [stationDraft, setStationDraft] = useState('');
+  const [officerFeedback, setOfficerFeedback] = useState<{
+    text: string;
+    type: 'success' | 'error';
+  } | null>(null);
 
   useEffect(() => {
     if (activeChurch) {
@@ -181,21 +199,94 @@ export const ChurchSettingsModule: React.FC = () => {
     setTimeout(() => setTimingFeedback(null), 4000);
   };
 
-  const handleAddOfficer = (e: React.FormEvent) => {
+  const handleInviteOfficer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isChurchAdmin || isInvitingOfficer) return;
     if (!officerName.trim() || !officerEmail.trim()) return;
-    const res = addOfficer({
-      fullName: officerName,
-      email: officerEmail,
-      phone: officerPhone,
-      assignedStation: officerStation,
-    });
-    if (res.success) {
-      setOfficerFeedback(`${res.message} (Default preview password: Officer2026!)`);
-      setOfficerName('');
-      setOfficerEmail('');
-      setOfficerPhone('');
-      setTimeout(() => setOfficerFeedback(null), 6000);
+
+    setOfficerFeedback(null);
+    setIsInvitingOfficer(true);
+    try {
+      const res = await inviteOfficer({
+        fullName: officerName,
+        email: officerEmail,
+        assignedStation: officerStation,
+      });
+
+      if (res.success) {
+        setOfficerFeedback({ text: res.message, type: 'success' });
+        setOfficerName('');
+        setOfficerEmail('');
+      } else {
+        setOfficerFeedback({ text: res.message, type: 'error' });
+      }
+    } finally {
+      setIsInvitingOfficer(false);
+    }
+  };
+
+  const handleResendInvite = async (membershipId: string) => {
+    if (!isChurchAdmin || busyOfficerId) return;
+    setOfficerFeedback(null);
+    setBusyOfficerId(membershipId);
+    try {
+      const res = await resendOfficerInvitation(membershipId);
+      setOfficerFeedback({
+        text: res.message,
+        type: res.success ? 'success' : 'error',
+      });
+    } finally {
+      setBusyOfficerId(null);
+    }
+  };
+
+  const handleDeactivateOfficer = async (membershipId: string) => {
+    if (!isChurchAdmin || busyOfficerId) return;
+    setOfficerFeedback(null);
+    setBusyOfficerId(membershipId);
+    try {
+      const res = await deactivateOfficer(membershipId);
+      setConfirmDeactivateOfficerId(null);
+      setOfficerFeedback({
+        text: res.message,
+        type: res.success ? 'success' : 'error',
+      });
+    } finally {
+      setBusyOfficerId(null);
+    }
+  };
+
+  const handleReactivateOfficer = async (membershipId: string) => {
+    if (!isChurchAdmin || busyOfficerId) return;
+    setOfficerFeedback(null);
+    setBusyOfficerId(membershipId);
+    try {
+      const res = await reactivateOfficer(membershipId);
+      setOfficerFeedback({
+        text: res.message,
+        type: res.success ? 'success' : 'error',
+      });
+    } finally {
+      setBusyOfficerId(null);
+    }
+  };
+
+  const handleSaveOfficerStation = async (membershipId: string) => {
+    if (!isChurchAdmin || busyOfficerId || !stationDraft.trim()) return;
+    setOfficerFeedback(null);
+    setBusyOfficerId(membershipId);
+    try {
+      const res = await updateOfficerStation(membershipId, stationDraft.trim());
+      if (res.success) {
+        setEditingStationOfficerId(null);
+        setStationDraft('');
+      }
+      setOfficerFeedback({
+        text: res.message,
+        type: res.success ? 'success' : 'error',
+      });
+    } finally {
+      setBusyOfficerId(null);
     }
   };
 
@@ -605,124 +696,333 @@ export const ChurchSettingsModule: React.FC = () => {
 
         {/* Right 6 cols: Attendance Officers Management */}
         <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs space-y-5">
-          <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center">
-              <Shield className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Attendance Officers ({officers.length})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Officers can record Sunday attendance, manage sessions, and view reports
-              </p>
-            </div>
-          </div>
-
-          {officerFeedback && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-              {officerFeedback}
-            </div>
-          )}
-
-          {/* Add Officer Form */}
-          <form onSubmit={handleAddOfficer} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3 text-xs">
-            <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <UserPlus className="w-3.5 h-3.5 text-blue-600" />
-              <span>Add Attendance Officer</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                required
-                placeholder="Officer full name"
-                value={officerName}
-                onChange={(e) => setOfficerName(e.target.value)}
-                className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-              <input
-                type="email"
-                required
-                placeholder="Officer email address"
-                value={officerEmail}
-                onChange={(e) => setOfficerEmail(e.target.value)}
-                className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-              <input
-                type="tel"
-                placeholder="Phone (optional)"
-                value={officerPhone}
-                onChange={(e) => setOfficerPhone(e.target.value)}
-                className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-              <input
-                type="text"
-                placeholder="Assigned door / station"
-                value={officerStation}
-                onChange={(e) => setOfficerStation(e.target.value)}
-                className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
-            >
-              Add Officer to {activeChurch.name}
-            </button>
-          </form>
-
-          {/* Officers List */}
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden text-xs">
-            {officers.length === 0 ? (
-              <div className="p-6 text-center text-slate-400">
-                No attendance officers assigned to this church yet.
+          <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center shrink-0">
+                <Shield className="w-4 h-4" />
               </div>
-            ) : (
-              officers.map((officer) => (
-                <div
-                  key={officer.id}
-                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900"
-                >
-                  <div>
-                    <div className="font-bold text-slate-900 dark:text-slate-100">
-                      {officer.fullName}
-                    </div>
-                    <div className="text-slate-500 mt-0.5">
-                      {officer.email} · {officer.assignedStation}
-                    </div>
-                  </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Attendance Officers ({officers.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Invite trusted officers by email to operate the check-in desk for your church only
+                </p>
+              </div>
+            </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <select
-                      value={officer.status}
-                      onChange={(e) =>
-                        updateOfficerStatus(officer.id, e.target.value as any)
-                      }
-                      className={`px-2 py-1 rounded border text-[11px] font-semibold ${
-                        officer.status === 'active'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          : 'bg-slate-100 border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <option value="active">Active</option>
-                      <option value="invited">Invited</option>
-                      <option value="inactive">Inactive</option>
-                    </select>
-
-                    <button
-                      onClick={() => removeOfficer(officer.id)}
-                      title="Remove officer"
-                      className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
+            {isChurchAdmin && (
+              <button
+                type="button"
+                disabled={isOfficersLoading}
+                onClick={() => void refreshOfficers()}
+                title="Refresh officer list"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isOfficersLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
             )}
           </div>
+
+          {!isChurchAdmin ? (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+              Attendance Officer invitations and status changes can only be managed by an active Church Administrator of <span className="font-semibold">{activeChurch.name}</span>.
+            </div>
+          ) : (
+            <>
+              {officerFeedback && (
+                <div
+                  className={`p-3 rounded-lg text-xs font-medium flex items-start justify-between gap-2 border ${
+                    officerFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    {officerFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{officerFeedback.text}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOfficerFeedback(null)}
+                    className="text-[11px] underline shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {officersError && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{officersError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refreshOfficers()}
+                    className="font-semibold underline shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {/* Invite Officer Form */}
+              <form
+                onSubmit={handleInviteOfficer}
+                className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3 text-xs"
+              >
+                <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <UserPlus className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Invite Attendance Officer</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    disabled={isInvitingOfficer}
+                    placeholder="Officer full name *"
+                    value={officerName}
+                    onChange={(e) => setOfficerName(e.target.value)}
+                    className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                  />
+                  <input
+                    type="email"
+                    required
+                    disabled={isInvitingOfficer}
+                    placeholder="Officer email address *"
+                    value={officerEmail}
+                    onChange={(e) => setOfficerEmail(e.target.value)}
+                    className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                  />
+                  <input
+                    type="text"
+                    required
+                    disabled={isInvitingOfficer}
+                    placeholder="Assigned door / station *"
+                    value={officerStation}
+                    onChange={(e) => setOfficerStation(e.target.value)}
+                    className="sm:col-span-2 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-500">
+                    Sends a secure email invitation link. Accounts can belong to one church only.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={isInvitingOfficer}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-lg transition-colors"
+                  >
+                    {isInvitingOfficer ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Sending Invitation...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send Officer Invitation</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              {/* Officers List */}
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden text-xs">
+                {isOfficersLoading && officers.length === 0 ? (
+                  <div className="p-6 flex items-center justify-center gap-2 text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                    <span>Loading Attendance Officers...</span>
+                  </div>
+                ) : officers.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400">
+                    No attendance officers invited or assigned to this church yet.
+                  </div>
+                ) : (
+                  officers.map((officer) => {
+                    const isRowBusy = busyOfficerId === officer.id;
+                    const isEditingStation = editingStationOfficerId === officer.id;
+                    const isConfirmingDeactivate = confirmDeactivateOfficerId === officer.id;
+
+                    return (
+                      <div
+                        key={officer.id}
+                        className="p-4 space-y-2.5 bg-white dark:bg-slate-900"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-slate-900 dark:text-slate-100">
+                                {officer.fullName}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                                  officer.status === 'active'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : officer.status === 'invited'
+                                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                                    : 'bg-slate-100 border-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {officer.status === 'active'
+                                  ? 'Active'
+                                  : officer.status === 'invited'
+                                  ? 'Invited'
+                                  : 'Inactive'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+                                  officer.invitationAccepted
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : officer.status === 'invited'
+                                    ? 'bg-amber-50 text-amber-800'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {officer.invitationAccepted
+                                  ? 'Accepted'
+                                  : officer.status === 'invited'
+                                  ? 'Pending acceptance'
+                                  : 'Not accepted'}
+                              </span>
+                            </div>
+
+                            <div className="text-slate-500 break-all">
+                              {officer.email || 'Email unavailable'}
+                            </div>
+
+                            {isEditingStation ? (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                <input
+                                  type="text"
+                                  value={stationDraft}
+                                  disabled={isRowBusy}
+                                  onChange={(e) => setStationDraft(e.target.value)}
+                                  placeholder="Assigned station"
+                                  className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy || !stationDraft.trim()}
+                                  onClick={() => void handleSaveOfficerStation(officer.id)}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md disabled:opacity-50"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => {
+                                    setEditingStationOfficerId(null);
+                                    setStationDraft('');
+                                  }}
+                                  className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                                <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                                <span>{officer.assignedStation}</span>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => {
+                                    setEditingStationOfficerId(officer.id);
+                                    setStationDraft(officer.assignedStation);
+                                  }}
+                                  className="text-[11px] font-semibold text-blue-600 hover:underline ml-1"
+                                >
+                                  Edit Station
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {officer.status === 'invited' && !officer.invitationAccepted && (
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => void handleResendInvite(officer.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors disabled:opacity-50"
+                              >
+                                {isRowBusy ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Send className="w-3 h-3" />
+                                )}
+                                <span>Resend</span>
+                              </button>
+                            )}
+
+                            {officer.status !== 'inactive' ? (
+                              isConfirmingDeactivate ? (
+                                <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => void handleDeactivateOfficer(officer.id)}
+                                    className="text-[11px] font-semibold text-rose-700 hover:underline"
+                                  >
+                                    {isRowBusy ? 'Saving...' : 'Confirm'}
+                                  </button>
+                                  <span className="text-rose-300">|</span>
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() => setConfirmDeactivateOfficerId(null)}
+                                    className="text-[11px] font-medium text-slate-600 hover:underline"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => setConfirmDeactivateOfficerId(officer.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors disabled:opacity-50"
+                                >
+                                  <Ban className="w-3 h-3" />
+                                  <span>
+                                    {officer.status === 'invited' ? 'Revoke' : 'Deactivate'}
+                                  </span>
+                                </button>
+                              )
+                            ) : (
+                              officer.invitationAccepted && (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => void handleReactivateOfficer(officer.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors disabled:opacity-50"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Reactivate</span>
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

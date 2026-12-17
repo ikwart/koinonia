@@ -30,7 +30,6 @@ import {
   INITIAL_PLATFORM_SETTINGS,
   INITIAL_CHURCHES,
   INITIAL_AUTH_ACCOUNTS,
-  INITIAL_OFFICERS,
   INITIAL_SESSIONS,
   HISTORICAL_SUNDAYS,
   getInitialAttendanceRecords,
@@ -57,6 +56,14 @@ export interface PendingVerificationState {
   isVerified: boolean;
 }
 
+export interface OfficerInvitationDetails {
+  churchName: string;
+  churchSlug: string;
+  assignedStation: string;
+  role: string;
+  invitedEmail: string;
+}
+
 interface ChurchContextType {
   // SPA Routing
   currentPath: string;
@@ -71,6 +78,7 @@ interface ChurchContextType {
   isSuperAdmin: boolean;
   isChurchAdmin: boolean;
   isAttendanceOfficer: boolean;
+  isInviteCallbackFlow: boolean;
   pendingVerification: PendingVerificationState | null;
   pendingRegistration: PendingChurchRegistration | null;
   isFinalizingRegistration: boolean;
@@ -108,6 +116,7 @@ interface ChurchContextType {
   }) => { success: boolean; redirectPath: string };
   requestPasswordReset: (email: string) => { success: boolean; message: string };
   resetPassword: (newPassword: string) => { success: boolean; message: string };
+  updateAccountPassword: (newPassword: string) => Promise<{ success: boolean; message: string }>;
   signOut: () => Promise<void>;
 
   // Multi-Church Workspaces
@@ -151,19 +160,42 @@ interface ChurchContextType {
   allMembers: ChurchMember[];
   allAttendanceRecords: AttendanceRecord[];
   allGroups: ServiceGroup[];
-  allOfficers: AttendanceOfficer[];
 
-  // Attendance Officers (Church Admin)
+  // Attendance Officers (Server-backed, Church Admin only)
   officers: AttendanceOfficer[];
-  addOfficer: (officer: {
+  isOfficersLoading: boolean;
+  officersError: string | null;
+  refreshOfficers: () => Promise<void>;
+  inviteOfficer: (input: {
     fullName: string;
     email: string;
-    phone: string;
     assignedStation: string;
-    password?: string;
-  }) => { success: boolean; message: string; officer?: AttendanceOfficer };
-  updateOfficerStatus: (officerId: string, status: AttendanceOfficer['status']) => void;
-  removeOfficer: (officerId: string) => void;
+  }) => Promise<{ success: boolean; message: string; officer?: AttendanceOfficer }>;
+  resendOfficerInvitation: (membershipId: string) => Promise<{ success: boolean; message: string }>;
+  deactivateOfficer: (membershipId: string) => Promise<{ success: boolean; message: string }>;
+  reactivateOfficer: (membershipId: string) => Promise<{ success: boolean; message: string }>;
+  updateOfficerStation: (
+    membershipId: string,
+    assignedStation: string
+  ) => Promise<{ success: boolean; message: string }>;
+  inspectPendingOfficerInvitation: () => Promise<{
+    success: boolean;
+    hasPending: boolean;
+    alreadyMember?: boolean;
+    invitation?: OfficerInvitationDetails;
+    existingMembership?: {
+      churchName: string;
+      churchSlug: string;
+      role: string;
+      status: string;
+    };
+    message?: string;
+  }>;
+  acceptOfficerInvitation: () => Promise<{
+    success: boolean;
+    message: string;
+    churchSlug?: string;
+  }>;
 
   // Scoped Groups (for active church)
   serviceGroups: ServiceGroup[];
@@ -870,10 +902,30 @@ function mapDbChurchToWorkspace(
 }
 
 export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [isInviteCallbackFlow, setIsInviteCallbackFlow] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const combined = `${window.location.search}${window.location.hash}`;
+      return (
+        window.location.pathname.startsWith('/accept-invite') ||
+        /type=invite|type=magiclink/i.test(combined)
+      );
+    }
+    return false;
+  });
+
+  const isInviteUrlParamRef = useRef<boolean>(
+    typeof window !== 'undefined' &&
+      /type=invite/i.test(`${window.location.search}${window.location.hash}`)
+  );
+
   // SPA Path Routing
   const [currentPath, setCurrentPath] = useState<string>(() => {
     if (typeof window !== 'undefined') {
-      return window.location.pathname || '/';
+      const p = window.location.pathname || '/';
+      if (p === '/' && /type=invite|type=magiclink/i.test(`${window.location.search}${window.location.hash}`)) {
+        return '/accept-invite';
+      }
+      return p;
     }
     return '/';
   });
@@ -1052,10 +1104,9 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return localStorage.getItem(STORAGE_KEYS.ACTIVE_CHURCH_ID) || '';
   });
 
-  const [allOfficers, setAllOfficers] = useState<AttendanceOfficer[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.OFFICERS);
-    return saved ? JSON.parse(saved) : INITIAL_OFFICERS;
-  });
+  const [officers, setOfficers] = useState<AttendanceOfficer[]>([]);
+  const [isOfficersLoading, setIsOfficersLoading] = useState<boolean>(false);
+  const [officersError, setOfficersError] = useState<string | null>(null);
 
   const [allGroups, setAllGroups] = useState<ServiceGroup[]>([]);
   const [allMembers, setAllMembers] = useState<ChurchMember[]>([]);
@@ -1469,6 +1520,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   useEffect(() => {
     localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
     localStorage.removeItem(STORAGE_KEYS.PENDING_VERIFICATION);
+    localStorage.removeItem(STORAGE_KEYS.OFFICERS);
     localStorage.removeItem(STORAGE_KEYS.MEMBERS);
     localStorage.removeItem(STORAGE_KEYS.GROUPS);
     localStorage.removeItem(STORAGE_KEYS.SESSIONS);
@@ -1537,6 +1589,14 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         pending.email.toLowerCase() === loaded.user.email.toLowerCase()
       ) {
         await finalizePendingRegistration(session, pending);
+      } else if (
+        loaded.user &&
+        !loaded.user.isPlatformSuperAdmin &&
+        !loaded.user.membership &&
+        isInviteUrlParamRef.current
+      ) {
+        setIsInviteCallbackFlow(true);
+        navigate('/accept-invite', true);
       }
 
       if (isMounted) {
@@ -1596,7 +1656,11 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setAllGroups([]);
         setAllSessions([]);
         setAllAttendanceRecords([]);
+        setOfficers([]);
+        setOfficersError(null);
+        setIsOfficersLoading(false);
         localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+        localStorage.removeItem(STORAGE_KEYS.OFFICERS);
         localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
         setIsAuthLoading(false);
       } else {
@@ -1621,10 +1685,6 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_CHURCH_ID, activeChurchId);
   }, [activeChurchId]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.OFFICERS, JSON.stringify(allOfficers));
-  }, [allOfficers]);
 
   useEffect(() => {
     if (currentSessionId && UUID_REGEX.test(currentSessionId)) {
@@ -2715,10 +2775,113 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     await fetchChurchWorkspaceDirectory(authorizedWorkspaceChurchId);
   }, [authorizedWorkspaceChurchId, fetchChurchWorkspaceDirectory]);
 
-  // Scoped Church Data
-  const officers = useMemo(() => {
-    return allOfficers.filter(o => o.churchId === activeChurch?.id);
-  }, [allOfficers, activeChurch]);
+  // Trusted Supabase Edge Function caller (never sends or stores service-role keys in browser)
+  const invokeEdgeFunction = useCallback(
+    async <T extends Record<string, unknown>>(
+      functionName: string,
+      payload: Record<string, unknown>
+    ): Promise<{ ok: true; data: T } | { ok: false; message: string }> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return {
+          ok: false,
+          message: supabaseConfigError || 'Supabase is not configured.',
+        };
+      }
+
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (sessionError || !accessToken) {
+        return {
+          ok: false,
+          message: 'Your authentication session is missing or expired. Please sign in again.',
+        };
+      }
+
+      try {
+        const { data, error } = await supabase.functions.invoke<T>(functionName, {
+          body: payload,
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
+
+        if (error) {
+          let serverMessage = error.message;
+          const context = (error as { context?: Response }).context;
+          if (context && typeof context.json === 'function') {
+            try {
+              const errBody = (await context.json()) as { message?: string; error?: string };
+              if (errBody?.message || errBody?.error) {
+                serverMessage = errBody.message || errBody.error || serverMessage;
+              }
+            } catch {
+              // ignore non-JSON error body
+            }
+          }
+          if (/Failed to send a request to the Edge Function|RelayError|FunctionsFetchError/i.test(serverMessage)) {
+            serverMessage =
+              `The "${functionName}" server function is unreachable. Ensure Supabase Edge Functions are deployed and configured.`;
+          }
+          return { ok: false, message: serverMessage };
+        }
+
+        if (!data || (data as { success?: boolean }).success === false) {
+          return {
+            ok: false,
+            message:
+              (data as { message?: string })?.message ||
+              `Request to ${functionName} did not succeed.`,
+          };
+        }
+
+        return { ok: true, data };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : `Unexpected error calling server function ${functionName}.`,
+        };
+      }
+    },
+    []
+  );
+
+  const refreshOfficers = useCallback(async () => {
+    if (!isChurchAdmin || !authorizedWorkspaceChurchId) {
+      setOfficers([]);
+      setOfficersError(null);
+      setIsOfficersLoading(false);
+      return;
+    }
+
+    setIsOfficersLoading(true);
+    setOfficersError(null);
+    try {
+      const res = await invokeEdgeFunction<{ success: boolean; officers?: AttendanceOfficer[] }>(
+        'attendance-officers',
+        { action: 'list' }
+      );
+      if (res.ok) {
+        setOfficers(Array.isArray(res.data.officers) ? res.data.officers : []);
+      } else {
+        setOfficersError(res.message);
+      }
+    } finally {
+      setIsOfficersLoading(false);
+    }
+  }, [isChurchAdmin, authorizedWorkspaceChurchId, invokeEdgeFunction]);
+
+  useEffect(() => {
+    if (isChurchAdmin && authorizedWorkspaceChurchId) {
+      void refreshOfficers();
+    } else {
+      setOfficers([]);
+      setOfficersError(null);
+      setIsOfficersLoading(false);
+    }
+  }, [isChurchAdmin, authorizedWorkspaceChurchId, refreshOfficers]);
 
   const serviceGroups = useMemo(() => {
     if (!authorizedWorkspaceChurchId) return [];
@@ -3281,6 +3444,29 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return { success: true, message: 'Your password has been updated. You can now sign in.' };
   };
 
+  const updateAccountPassword = async (
+    newPassword: string
+  ): Promise<{ success: boolean; message: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
+    if (!newPassword || newPassword.length < 8) {
+      return { success: false, message: 'Password must be at least 8 characters long.' };
+    }
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        return { success: false, message: error.message };
+      }
+      return { success: true, message: 'Account password set successfully.' };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Unable to set account password.',
+      };
+    }
+  };
+
   const signOut = async () => {
     try {
       if (isSupabaseConfigured && supabase) {
@@ -3295,21 +3481,32 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setAuthContextError(null);
       setPendingVerification(null);
       setRegistrationFinalizationError(null);
+      setIsInviteCallbackFlow(false);
       setDbMembers([]);
       setDbServiceGroups([]);
+      setDbMemberSections([]);
+      setDbMemberSectionOptions([]);
+      setDbMemberSectionAssignments([]);
       setDbServiceSessions([]);
       setDbAttendanceRecords([]);
       membersRef.current = [];
       serviceGroupsRef.current = [];
+      memberSectionsRef.current = [];
+      memberSectionOptionsRef.current = [];
+      memberSectionAssignmentsRef.current = [];
       serviceSessionsRef.current = [];
       attendanceRecordsRef.current = [];
+      setOfficers([]);
+      setOfficersError(null);
       setMembersError(null);
+      setSectionsError(null);
       setAttendanceError(null);
       setAllMembers([]);
       setAllGroups([]);
       setAllSessions([]);
       setAllAttendanceRecords([]);
       localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+      localStorage.removeItem(STORAGE_KEYS.OFFICERS);
       localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
       navigate('/sign-out');
     }
@@ -3325,6 +3522,13 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       >
     >
   ) => {
+    if (!canManageChurchMembers()) {
+      return {
+        success: false,
+        message: 'Only authorized Church Administrators can update church settings.',
+      };
+    }
+
     let finalSlug = updates.slug ? slugify(updates.slug) : undefined;
     if (finalSlug && churches.some(c => c.id !== churchId && c.slug === finalSlug)) {
       return { success: false, message: `The workspace URL slug "${finalSlug}" is already in use.` };
@@ -3363,6 +3567,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     timingInput: Omit<ChurchServiceTiming, 'id'>,
     openSessionNow = false
   ) => {
+    if (!canManageChurchMembers()) {
+      return {
+        success: false,
+        message: 'Only authorized Church Administrators can add church service timings.',
+      };
+    }
     const targetChurch = churches.find(c => c.id === churchId);
     if (!targetChurch) {
       return { success: false, message: 'Church workspace not found.' };
@@ -3425,6 +3635,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const updateChurchTiming = (churchId: string, updatedTiming: ChurchServiceTiming) => {
+    if (!canManageChurchMembers()) {
+      return {
+        success: false,
+        message: 'Only authorized Church Administrators can update church service timings.',
+      };
+    }
     setChurches(prev =>
       prev.map(c => {
         if (c.id !== churchId) return c;
@@ -3446,6 +3662,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const deleteChurchTiming = (churchId: string, timingId: string) => {
+    if (!canManageChurchMembers()) {
+      return {
+        success: false,
+        message: 'Only authorized Church Administrators can delete church service timings.',
+      };
+    }
     const targetChurch = churches.find(c => c.id === churchId);
     if (!targetChurch) return { success: false, message: 'Church not found.' };
     if (targetChurch.serviceTimings.length <= 1) {
@@ -3476,6 +3698,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const setPrimaryChurchTiming = (churchId: string, timingId: string) => {
+    if (!canManageChurchMembers()) return;
     setChurches(prev =>
       prev.map(c => {
         if (c.id !== churchId) return c;
@@ -3541,69 +3764,274 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     setChurches(prev => prev.map(c => (c.id === churchId ? { ...c, status } : c)));
   };
 
-  // Attendance Officers Management
-  const addOfficer = (officerInput: {
-    fullName: string;
-    email: string;
-    phone: string;
-    assignedStation: string;
-    password?: string;
-  }) => {
-    if (!activeChurch) return { success: false, message: 'No active church workspace.' };
-    const normalizedEmail = officerInput.email.trim().toLowerCase();
+  // Attendance Officers Management (Trusted Server-Side Edge Functions)
+  const inviteOfficer = useCallback(
+    async (input: {
+      fullName: string;
+      email: string;
+      assignedStation: string;
+    }): Promise<{ success: boolean; message: string; officer?: AttendanceOfficer }> => {
+      if (!isChurchAdmin || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only active Church Administrators can invite Attendance Officers.',
+        };
+      }
 
-    const newOfficer: AttendanceOfficer = {
-      id: `off-${Date.now().toString(36)}`,
-      churchId: activeChurch.id,
-      fullName: officerInput.fullName.trim(),
-      email: normalizedEmail,
-      phone: officerInput.phone.trim() || '(555) 000-0000',
-      status: 'active',
-      assignedStation: officerInput.assignedStation.trim() || 'Main Sanctuary Entrance',
-      addedAt: new Date().toISOString().split('T')[0],
-    };
+      const redirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/accept-invite` : undefined;
 
-    setAllOfficers(prev => [...prev, newOfficer]);
+      const res = await invokeEdgeFunction<{
+        success: boolean;
+        message: string;
+        officer?: AttendanceOfficer;
+        officers?: AttendanceOfficer[];
+      }>('attendance-officers', {
+        action: 'invite',
+        fullName: input.fullName.trim(),
+        email: input.email.trim().toLowerCase(),
+        assignedStation: input.assignedStation.trim() || 'Main Sanctuary Entrance',
+        redirectTo,
+      });
 
-    // Register frontend auth account if email isn't already taken
-    if (!authAccounts.some(a => a.email.toLowerCase() === normalizedEmail)) {
-      const officerAccount: AuthAccountRecord = {
-        id: `auth-off-${Date.now().toString(36)}`,
-        fullName: newOfficer.fullName,
-        email: normalizedEmail,
-        passwordHash: officerInput.password || 'Officer2026!',
-        role: 'attendance_officer',
-        isEmailVerified: true,
-        churchIds: [activeChurch.id],
-        title: 'Attendance Officer',
-        phone: newOfficer.phone,
+      if (!res.ok) {
+        return { success: false, message: res.message };
+      }
+
+      if (Array.isArray(res.data.officers)) {
+        setOfficers(res.data.officers);
+      } else {
+        await refreshOfficers();
+      }
+
+      return {
+        success: true,
+        message: res.data.message || 'Attendance Officer invitation sent.',
+        officer: res.data.officer,
       };
-      setAuthAccounts(prev => [...prev, officerAccount]);
-    } else {
-      // Add church access to existing account if needed
-      setAuthAccounts(prev =>
-        prev.map(a =>
-          a.email.toLowerCase() === normalizedEmail && !a.churchIds.includes(activeChurch.id)
-            ? { ...a, churchIds: [...a.churchIds, activeChurch.id] }
-            : a
-        )
+    },
+    [isChurchAdmin, authorizedWorkspaceChurchId, invokeEdgeFunction, refreshOfficers]
+  );
+
+  const resendOfficerInvitation = useCallback(
+    async (membershipId: string): Promise<{ success: boolean; message: string }> => {
+      if (!isChurchAdmin || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only active Church Administrators can resend officer invitations.',
+        };
+      }
+
+      const redirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/accept-invite` : undefined;
+
+      const res = await invokeEdgeFunction<{ success: boolean; message: string }>(
+        'attendance-officers',
+        {
+          action: 'resend',
+          membershipId,
+          redirectTo,
+        }
       );
+
+      if (!res.ok) {
+        return { success: false, message: res.message };
+      }
+
+      return {
+        success: true,
+        message: res.data.message || 'Invitation email resent.',
+      };
+    },
+    [isChurchAdmin, authorizedWorkspaceChurchId, invokeEdgeFunction]
+  );
+
+  const deactivateOfficer = useCallback(
+    async (membershipId: string): Promise<{ success: boolean; message: string }> => {
+      if (!isChurchAdmin || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only active Church Administrators can deactivate officers.',
+        };
+      }
+
+      const res = await invokeEdgeFunction<{
+        success: boolean;
+        message: string;
+        officers?: AttendanceOfficer[];
+      }>('attendance-officers', {
+        action: 'update_status',
+        membershipId,
+        status: 'inactive',
+      });
+
+      if (!res.ok) {
+        return { success: false, message: res.message };
+      }
+
+      if (Array.isArray(res.data.officers)) {
+        setOfficers(res.data.officers);
+      } else {
+        await refreshOfficers();
+      }
+
+      return { success: true, message: res.data.message || 'Attendance Officer deactivated.' };
+    },
+    [isChurchAdmin, authorizedWorkspaceChurchId, invokeEdgeFunction, refreshOfficers]
+  );
+
+  const reactivateOfficer = useCallback(
+    async (membershipId: string): Promise<{ success: boolean; message: string }> => {
+      if (!isChurchAdmin || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only active Church Administrators can reactivate officers.',
+        };
+      }
+
+      const res = await invokeEdgeFunction<{
+        success: boolean;
+        message: string;
+        officers?: AttendanceOfficer[];
+      }>('attendance-officers', {
+        action: 'update_status',
+        membershipId,
+        status: 'active',
+      });
+
+      if (!res.ok) {
+        return { success: false, message: res.message };
+      }
+
+      if (Array.isArray(res.data.officers)) {
+        setOfficers(res.data.officers);
+      } else {
+        await refreshOfficers();
+      }
+
+      return { success: true, message: res.data.message || 'Attendance Officer reactivated.' };
+    },
+    [isChurchAdmin, authorizedWorkspaceChurchId, invokeEdgeFunction, refreshOfficers]
+  );
+
+  const updateOfficerStation = useCallback(
+    async (
+      membershipId: string,
+      assignedStation: string
+    ): Promise<{ success: boolean; message: string }> => {
+      if (!isChurchAdmin || !authorizedWorkspaceChurchId) {
+        return {
+          success: false,
+          message: 'Only active Church Administrators can assign officer stations.',
+        };
+      }
+
+      const res = await invokeEdgeFunction<{
+        success: boolean;
+        message: string;
+        officers?: AttendanceOfficer[];
+      }>('attendance-officers', {
+        action: 'update_station',
+        membershipId,
+        assignedStation: assignedStation.trim(),
+      });
+
+      if (!res.ok) {
+        return { success: false, message: res.message };
+      }
+
+      if (Array.isArray(res.data.officers)) {
+        setOfficers(res.data.officers);
+      } else {
+        await refreshOfficers();
+      }
+
+      return { success: true, message: res.data.message || 'Assigned station updated.' };
+    },
+    [isChurchAdmin, authorizedWorkspaceChurchId, invokeEdgeFunction, refreshOfficers]
+  );
+
+  const inspectPendingOfficerInvitation = useCallback(async () => {
+    const res = await invokeEdgeFunction<{
+      success: boolean;
+      hasPending: boolean;
+      alreadyMember?: boolean;
+      invitation?: OfficerInvitationDetails;
+      existingMembership?: {
+        churchName: string;
+        churchSlug: string;
+        role: string;
+        status: string;
+      };
+      message?: string;
+    }>('accept-officer-invitation', { action: 'inspect' });
+
+    if (!res.ok) {
+      return {
+        success: false,
+        hasPending: false,
+        message: res.message,
+      };
     }
 
-    return { success: true, message: `${newOfficer.fullName} added as Attendance Officer.`, officer: newOfficer };
-  };
+    return {
+      success: true,
+      hasPending: Boolean(res.data.hasPending),
+      alreadyMember: Boolean(res.data.alreadyMember),
+      invitation: res.data.invitation,
+      existingMembership: res.data.existingMembership,
+      message: res.data.message,
+    };
+  }, [invokeEdgeFunction]);
 
-  const updateOfficerStatus = (officerId: string, status: AttendanceOfficer['status']) => {
-    setAllOfficers(prev => prev.map(o => (o.id === officerId ? { ...o, status } : o)));
-  };
+  const acceptOfficerInvitation = useCallback(async (): Promise<{
+    success: boolean;
+    message: string;
+    churchSlug?: string;
+  }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, message: supabaseConfigError || 'Supabase is not configured.' };
+    }
 
-  const removeOfficer = (officerId: string) => {
-    setAllOfficers(prev => prev.filter(o => o.id !== officerId));
-  };
+    const res = await invokeEdgeFunction<{
+      success: boolean;
+      message: string;
+      church?: { id: string; name: string; slug: string };
+    }>('accept-officer-invitation', { action: 'accept' });
+
+    if (!res.ok) {
+      return { success: false, message: res.message };
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session) {
+      const loaded = await loadAuthorizedUserContext(sessionData.session);
+      setIsInviteCallbackFlow(false);
+      isInviteUrlParamRef.current = false;
+      const slug = loaded.user?.membership?.churchSlug || res.data.church?.slug;
+      if (slug) {
+        navigate(`/app/${slug}/attendance`, true);
+      }
+      return {
+        success: true,
+        message: res.data.message || 'Attendance Officer access activated.',
+        churchSlug: slug,
+      };
+    }
+
+    return {
+      success: true,
+      message: res.data.message || 'Invitation accepted. Please sign in to continue.',
+      churchSlug: res.data.church?.slug,
+    };
+  }, [invokeEdgeFunction, loadAuthorizedUserContext, navigate]);
 
   // Group Management Methods
   const createGroup = (groupData: Omit<ServiceGroup, 'id' | 'churchId'>): ServiceGroup => {
-    const churchId = activeChurch?.id || 'church-koinonia';
+    const churchId = activeChurch?.id || '';
+    if (!canManageChurchMembers() || !churchId) {
+      throw new Error('Only authorized Church Administrators can create service groups.');
+    }
     const slug = slugify(groupData.name);
     const newId = `grp-${slug}-${Date.now().toString(36).substring(2, 6)}`;
 
@@ -3619,6 +4047,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const updateGroup = (updated: ServiceGroup) => {
+    if (!canManageChurchMembers()) return;
     setAllGroups(prev => prev.map(g => (g.id === updated.id ? updated : g)));
     setAllAttendanceRecords(prev =>
       prev.map(r => (r.groupId === updated.id ? { ...r, groupName: updated.name } : r))
@@ -3629,6 +4058,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     groupId: string,
     targetReassignGroupId?: string
   ): { success: boolean; message: string } => {
+    if (!canManageChurchMembers()) {
+      return {
+        success: false,
+        message: 'Only authorized Church Administrators can delete service groups.',
+      };
+    }
     const groupMembers = members.filter(m => m.groupId === groupId);
 
     if (groupMembers.length > 0 && !targetReassignGroupId) {
@@ -5804,6 +6239,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         isSuperAdmin,
         isChurchAdmin,
         isAttendanceOfficer,
+        isInviteCallbackFlow,
         pendingVerification,
         pendingRegistration,
         isFinalizingRegistration,
@@ -5822,6 +6258,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         completeOnboarding,
         requestPasswordReset,
         resetPassword,
+        updateAccountPassword,
         signOut,
 
         churches,
@@ -5842,12 +6279,18 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         allMembers,
         allAttendanceRecords,
         allGroups,
-        allOfficers,
 
         officers,
-        addOfficer,
-        updateOfficerStatus,
-        removeOfficer,
+        isOfficersLoading,
+        officersError,
+        refreshOfficers,
+        inviteOfficer,
+        resendOfficerInvitation,
+        deactivateOfficer,
+        reactivateOfficer,
+        updateOfficerStation,
+        inspectPendingOfficerInvitation,
+        acceptOfficerInvitation,
 
         serviceGroups,
         ensureServiceGroup,
