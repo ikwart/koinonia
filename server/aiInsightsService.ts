@@ -324,29 +324,62 @@ function validatePayload(
   };
 }
 
-function getSupabaseServerConfig(): {
-  url: string;
-  anonKey: string;
-  serviceRoleKey: string;
-} | null {
+type SupabaseServerConfigResult =
+  | {
+      ok: true;
+      url: string;
+      anonKey: string;
+      serviceRoleKey: string;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+function getSupabaseServerConfig(): SupabaseServerConfigResult {
   const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
   const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
   const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
   if (!url || (!anonKey && !serviceRoleKey)) {
-    return null;
+    return {
+      ok: false,
+      error: 'Authentication service is not configured on the server.',
+    };
   }
 
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return null;
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+      return {
+        ok: false,
+        error: 'Invalid SUPABASE_URL: expected a valid http(s) Supabase Project URL.',
+      };
+    }
+    if (
+      parsedUrl.pathname !== '/' ||
+      parsedUrl.search !== '' ||
+      parsedUrl.hash !== '' ||
+      url.includes('?') ||
+      url.includes('#')
+    ) {
+      console.error(
+        '[AI Insights] Invalid SUPABASE_URL: must be the root Supabase Project URL without /rest/v1 or /auth/v1.'
+      );
+      return {
+        ok: false,
+        error:
+          'Invalid SUPABASE_URL: must be the root Supabase Project URL without /rest/v1 or /auth/v1.',
+      };
     }
   } catch {
-    return null;
+    return {
+      ok: false,
+      error: 'Invalid SUPABASE_URL: value is not a valid URL.',
+    };
   }
 
-  return { url, anonKey, serviceRoleKey };
+  return { ok: true, url, anonKey, serviceRoleKey };
 }
 
 function hashIpForRateLimit(ip: string): string {
@@ -458,9 +491,9 @@ export async function handleAiInsightsRequest(
   }
 
   const sbConfig = getSupabaseServerConfig();
-  if (!sbConfig) {
+  if (!sbConfig.ok) {
     return jsonHttpResponse(503, origin, {
-      error: 'Authentication service is not configured on the server.',
+      error: sbConfig.error,
     });
   }
 
