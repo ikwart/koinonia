@@ -1,4 +1,4 @@
-import { handleAiInsightsRequest } from '../../server/aiInsightsService';
+import { handleAiInsightsRequest } from '../../server/aiInsightsService.ts';
 
 interface NetlifyEvent {
   httpMethod: string;

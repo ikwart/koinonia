@@ -7,6 +7,7 @@ export interface RateLimitRule {
 
 export interface RateLimitResult {
   allowed: boolean;
+  serviceUnavailable?: boolean;
   retryAfterSeconds: number;
   remaining: number;
   limit: number;
@@ -67,11 +68,25 @@ function checkMemoryRateLimit(rule: RateLimitRule): RateLimitResult {
   };
 }
 
+function isValidUpstashUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 async function checkUpstashRule(
   redisUrl: string,
   redisToken: string,
   rule: RateLimitRule
-): Promise<RateLimitResult | null> {
+): Promise<{ ok: true; result: RateLimitResult } | { ok: false }> {
+  if (!isValidUpstashUrl(redisUrl)) {
+    console.error('[RateLimiter] Upstash REST URL is invalid.');
+    return { ok: false };
+  }
+
   const cleanUrl = redisUrl.replace(/\/+$/, '');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
@@ -92,24 +107,32 @@ async function checkUpstashRule(
     });
 
     if (!pipelineRes.ok) {
-      return null;
+      console.error('[RateLimiter] Upstash pipeline returned HTTP status:', pipelineRes.status);
+      return { ok: false };
     }
 
     const results = (await pipelineRes.json()) as Array<{ result?: unknown; error?: string }>;
-    if (!Array.isArray(results) || results.length < 2) {
-      return null;
+    if (
+      !Array.isArray(results) ||
+      results.length < 2 ||
+      Boolean(results[0]?.error) ||
+      Boolean(results[1]?.error)
+    ) {
+      console.error('[RateLimiter] Upstash pipeline returned an invalid or error payload.');
+      return { ok: false };
     }
 
     const count = Number(results[0]?.result);
     let ttl = Number(results[1]?.result);
 
-    if (!Number.isFinite(count)) {
-      return null;
+    if (!Number.isFinite(count) || count < 1) {
+      console.error('[RateLimiter] Upstash INCR returned an unexpected value.');
+      return { ok: false };
     }
 
     // Set expiry if key is new or missing TTL (-1)
     if (count === 1 || ttl < 0) {
-      await fetch(`${cleanUrl}/pipeline`, {
+      const expireRes = await fetch(`${cleanUrl}/pipeline`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${redisToken}`,
@@ -118,20 +141,38 @@ async function checkUpstashRule(
         body: JSON.stringify([['EXPIRE', rule.key, rule.windowSeconds]]),
         signal: controller.signal,
       });
+
+      if (!expireRes.ok) {
+        console.error('[RateLimiter] Upstash EXPIRE returned HTTP status:', expireRes.status);
+        return { ok: false };
+      }
+
+      const expirePayload = (await expireRes.json()) as Array<{ result?: unknown; error?: string }>;
+      if (!Array.isArray(expirePayload) || expirePayload.length < 1 || Boolean(expirePayload[0]?.error)) {
+        console.error('[RateLimiter] Upstash EXPIRE returned an invalid or error payload.');
+        return { ok: false };
+      }
+
       ttl = rule.windowSeconds;
     }
 
     const allowed = count <= rule.limit;
     return {
-      allowed,
-      retryAfterSeconds: Math.max(1, Number.isFinite(ttl) && ttl > 0 ? ttl : rule.windowSeconds),
-      remaining: Math.max(0, rule.limit - count),
-      limit: rule.limit,
-      backend: 'upstash-redis',
-      violatedRule: allowed ? undefined : rule.name,
+      ok: true,
+      result: {
+        allowed,
+        retryAfterSeconds: Math.max(1, Number.isFinite(ttl) && ttl > 0 ? ttl : rule.windowSeconds),
+        remaining: Math.max(0, rule.limit - count),
+        limit: rule.limit,
+        backend: 'upstash-redis',
+        violatedRule: allowed ? undefined : rule.name,
+      },
     };
-  } catch {
-    return null;
+  } catch (err: unknown) {
+    const errName =
+      err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'network_error';
+    console.error('[RateLimiter] Upstash Redis request failed:', errName);
+    return { ok: false };
   } finally {
     clearTimeout(timer);
   }
@@ -140,21 +181,50 @@ async function checkUpstashRule(
 export async function enforceRateLimits(rules: RateLimitRule[]): Promise<RateLimitResult> {
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
-  const hasUpstash = Boolean(redisUrl && redisToken);
+  const hasBothUpstash = Boolean(redisUrl && redisToken);
+  const hasPartialUpstash = Boolean(redisUrl) !== Boolean(redisToken);
+
+  if (hasPartialUpstash) {
+    console.error('[RateLimiter] Incomplete Upstash Redis configuration.');
+    return {
+      allowed: false,
+      serviceUnavailable: true,
+      retryAfterSeconds: 60,
+      remaining: 0,
+      limit: 0,
+      backend: 'upstash-redis',
+      violatedRule: 'rate-limiter-misconfigured',
+    };
+  }
 
   let worstRemaining = Number.POSITIVE_INFINITY;
   let correspondingLimit = 0;
   let maxRetryAfter = 0;
-  let backendUsed: 'upstash-redis' | 'in-memory' = 'in-memory';
+  let backendUsed: 'upstash-redis' | 'in-memory' = hasBothUpstash ? 'upstash-redis' : 'in-memory';
 
   for (const rule of rules) {
-    let result: RateLimitResult | null = null;
-    if (hasUpstash) {
-      result = await checkUpstashRule(redisUrl, redisToken, rule);
-    }
-    if (!result) {
+    let result: RateLimitResult;
+
+    if (hasBothUpstash) {
+      const upstashAttempt = await checkUpstashRule(redisUrl, redisToken, rule);
+      if (!upstashAttempt.ok) {
+        // Never silently fall back to in-memory rate limiting when Upstash is configured
+        return {
+          allowed: false,
+          serviceUnavailable: true,
+          retryAfterSeconds: 60,
+          remaining: 0,
+          limit: 0,
+          backend: 'upstash-redis',
+          violatedRule: 'rate-limiter-unavailable',
+        };
+      }
+      result = upstashAttempt.result;
+    } else {
+      // Local development fallback when Upstash credentials are not configured
       result = checkMemoryRateLimit(rule);
     }
+
     backendUsed = result.backend;
 
     if (!result.allowed) {

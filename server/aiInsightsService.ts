@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { GoogleGenAI } from '@google/genai';
 import { createHash } from 'crypto';
-import { enforceRateLimits } from './rateLimiter';
+import { enforceRateLimits } from './rateLimiter.ts';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -583,6 +583,20 @@ export async function handleAiInsightsRequest(
       windowSeconds: 600, // 12 requests per 10 minutes per IP
     },
   ]);
+
+  if (rateResult.serviceUnavailable) {
+    return jsonHttpResponse(
+      503,
+      origin,
+      {
+        error:
+          'AI insights rate-limiting service is temporarily unavailable. Please try again shortly.',
+      },
+      {
+        'Retry-After': String(rateResult.retryAfterSeconds || 60),
+      }
+    );
+  }
 
   if (!rateResult.allowed) {
     return jsonHttpResponse(
