@@ -1936,15 +1936,18 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const mapDbAssignmentRow = (
     row: Record<string, unknown>,
     fallbackChurchId = ''
-  ): MemberSectionAssignment => ({
-    id: String(row.id || ''),
-    churchId: String(row.church_id || fallbackChurchId || ''),
-    memberId: String(row.member_id || ''),
-    sectionId: String(row.section_id || ''),
-    optionId: String(row.option_id || ''),
-    createdAt: row.created_at ? String(row.created_at) : undefined,
-    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
-  });
+  ): MemberSectionAssignment => {
+    const memberId = String(row.member_id || '');
+    const sectionId = String(row.section_id || '');
+    return {
+      id: memberId && sectionId ? `${memberId}:${sectionId}` : undefined,
+      churchId: String(row.church_id || fallbackChurchId || ''),
+      memberId,
+      sectionId,
+      optionId: String(row.option_id || ''),
+      createdAt: row.created_at ? String(row.created_at) : undefined,
+    };
+  };
 
   const fetchSectionsOptionsAndAssignments = useCallback(
     async (
@@ -2028,30 +2031,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         .filter((o) => o.id && o.sectionId && o.name)
         .sort((a, b) => a.name.localeCompare(b.name));
 
-      let assignmentsRes = await supabase
+      const assignmentsRes = await supabase
         .from('member_section_assignments')
-        .select('*')
+        .select('church_id, member_id, section_id, option_id, created_at')
         .eq('church_id', churchId);
 
-      if (
-        assignmentsRes.error &&
-        /column .*church_id.* does not exist|schema cache/i.test(assignmentsRes.error.message)
-      ) {
-        if (memberIds.length > 0) {
-          assignmentsRes = await supabase
-            .from('member_section_assignments')
-            .select('*')
-            .in('member_id', memberIds);
-        }
-      }
-
-      if (
-        assignmentsRes.error &&
-        !(
-          memberIds.length === 0 &&
-          /column .*church_id.* does not exist|schema cache/i.test(assignmentsRes.error.message)
-        )
-      ) {
+      if (assignmentsRes.error) {
         return {
           ok: false,
           error: assignmentsRes.error.message,
@@ -2061,12 +2046,18 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         };
       }
 
-      const assignmentsData = (
-        assignmentsRes.error ? [] : assignmentsRes.data || []
-      ) as Record<string, unknown>[];
+      const memberIdSet = new Set(memberIds);
+      const assignmentsData = (assignmentsRes.data || []) as Record<string, unknown>[];
       const assignments = assignmentsData
         .map((r) => mapDbAssignmentRow(r, churchId))
-        .filter((a) => a.id && a.memberId && a.sectionId && a.optionId);
+        .filter(
+          (a) =>
+            a.churchId === churchId &&
+            Boolean(a.memberId) &&
+            Boolean(a.sectionId) &&
+            Boolean(a.optionId) &&
+            (memberIdSet.size === 0 || memberIdSet.has(a.memberId))
+        );
 
       return { ok: true, sections, options, assignments };
     },
@@ -2218,96 +2209,69 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     ): Promise<{ ok: boolean; assignment?: MemberSectionAssignment; error?: string }> => {
       if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
 
+      if (
+        !UUID_REGEX.test(churchId) ||
+        !UUID_REGEX.test(memberId) ||
+        !UUID_REGEX.test(sectionId) ||
+        !UUID_REGEX.test(optionId)
+      ) {
+        return {
+          ok: false,
+          error: 'Invalid church, member, section, or option identifier for assignment.',
+        };
+      }
+
       if (existingAssignment) {
         if (existingAssignment.optionId === optionId) {
           return { ok: true, assignment: existingAssignment };
         }
-        let updRes = await supabase
+
+        const updRes = await supabase
           .from('member_section_assignments')
-          .update({ option_id: optionId, updated_at: new Date().toISOString() })
-          .eq('id', existingAssignment.id)
+          .update({ option_id: optionId })
           .eq('church_id', churchId)
-          .select('*')
+          .eq('member_id', memberId)
+          .eq('section_id', sectionId)
+          .select('church_id, member_id, section_id, option_id, created_at')
           .single();
 
-        if (
-          updRes.error &&
-          /column .*(church_id|updated_at).* does not exist|schema cache/i.test(updRes.error.message)
-        ) {
-          updRes = await supabase
-            .from('member_section_assignments')
-            .update({ option_id: optionId })
-            .eq('id', existingAssignment.id)
-            .select('*')
-            .single();
-        }
         if (!updRes.error && updRes.data) {
           return {
             ok: true,
             assignment: mapDbAssignmentRow(updRes.data as Record<string, unknown>, churchId),
           };
         }
-        return { ok: false, error: updRes.error?.message || 'Unable to update assignment.' };
+
+        return {
+          ok: false,
+          error: updRes.error?.message || 'Unable to update member section assignment.',
+        };
       }
 
-      const payload: Record<string, unknown> = {
+      const payload = {
         church_id: churchId,
         member_id: memberId,
         section_id: sectionId,
         option_id: optionId,
       };
 
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const insRes = await supabase
-          .from('member_section_assignments')
-          .insert(payload)
-          .select('*')
-          .single();
+      const upsertRes = await supabase
+        .from('member_section_assignments')
+        .upsert(payload, { onConflict: 'member_id,section_id' })
+        .select('church_id, member_id, section_id, option_id, created_at')
+        .single();
 
-        if (!insRes.error && insRes.data) {
-          return {
-            ok: true,
-            assignment: mapDbAssignmentRow(insRes.data as Record<string, unknown>, churchId),
-          };
-        }
-
-        const msg = insRes.error?.message || 'Unable to save section assignment.';
-        if (insRes.error?.code === '23505' || /duplicate key|unique constraint/i.test(msg)) {
-          const existingRes = await supabase
-            .from('member_section_assignments')
-            .select('*')
-            .eq('member_id', memberId)
-            .eq('section_id', sectionId)
-            .maybeSingle();
-          if (existingRes.data) {
-            const existingMapped = mapDbAssignmentRow(
-              existingRes.data as Record<string, unknown>,
-              churchId
-            );
-            const upd = await supabase
-              .from('member_section_assignments')
-              .update({ option_id: optionId })
-              .eq('id', existingMapped.id)
-              .select('*')
-              .single();
-            if (!upd.error && upd.data) {
-              return {
-                ok: true,
-                assignment: mapDbAssignmentRow(upd.data as Record<string, unknown>, churchId),
-              };
-            }
-          }
-        }
-
-        const missingCol = extractMissingColumnName(msg);
-        if (missingCol === 'church_id' && 'church_id' in payload) {
-          delete payload.church_id;
-          continue;
-        }
-        return { ok: false, error: msg };
+      if (!upsertRes.error && upsertRes.data) {
+        return {
+          ok: true,
+          assignment: mapDbAssignmentRow(upsertRes.data as Record<string, unknown>, churchId),
+        };
       }
 
-      return { ok: false, error: 'Unable to save section assignment.' };
+      return {
+        ok: false,
+        error: upsertRes.error?.message || 'Unable to save member section assignment.',
+      };
     },
     []
   );
@@ -2487,6 +2451,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
               const verifyAssignRes = await supabase
                 .from('member_section_assignments')
                 .select('section_id')
+                .eq('church_id', churchId)
                 .eq('member_id', memberId);
 
               if (verifyAssignRes.error) {
@@ -4506,6 +4471,7 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       await supabase
         .from('member_section_assignments')
         .delete()
+        .eq('church_id', authorizedWorkspaceChurchId)
         .eq('section_id', targetSection.id);
 
       await supabase
@@ -4573,7 +4539,12 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         return { success: false, message: 'Option not found.' };
       }
 
-      await supabase.from('member_section_assignments').delete().eq('option_id', optionId);
+      await supabase
+        .from('member_section_assignments')
+        .delete()
+        .eq('church_id', authorizedWorkspaceChurchId)
+        .eq('section_id', sectionId)
+        .eq('option_id', optionId);
 
       const { error } = await supabase
         .from('church_member_section_options')
@@ -4669,40 +4640,41 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       if (!supabase) {
         return { ok: false, assignments: [], error: 'Supabase is not configured.' };
       }
+      if (!canManageChurchIdRef.current(churchId)) {
+        return {
+          ok: false,
+          assignments: [],
+          error: 'Only authorized Church Administrators can update section assignments.',
+        };
+      }
+      if (!UUID_REGEX.test(churchId) || !UUID_REGEX.test(memberId)) {
+        return { ok: false, assignments: [], error: 'Invalid church or member identifier.' };
+      }
 
       const existingForMember = memberSectionAssignmentsRef.current.filter(
-        (a) => a.memberId === memberId
+        (a) => a.churchId === churchId && a.memberId === memberId
       );
       const existingBySectionId = new Map(existingForMember.map((a) => [a.sectionId, a]));
 
-      // 1. Delete cleared section assignments
-      const sectionsToDelete = existingForMember
+      // 1. Delete only cleared section assignments for this specific member in this church
+      const sectionIdsToDelete = existingForMember
         .filter((a) => !desiredMap[a.sectionId])
-        .map((a) => a.id);
+        .map((a) => a.sectionId);
 
-      if (sectionsToDelete.length > 0) {
-        let delRes = await supabase
+      if (sectionIdsToDelete.length > 0) {
+        const delRes = await supabase
           .from('member_section_assignments')
           .delete()
-          .in('id', sectionsToDelete)
-          .eq('church_id', churchId);
-
-        if (
-          delRes.error &&
-          /column .*church_id.* does not exist|schema cache/i.test(delRes.error.message)
-        ) {
-          delRes = await supabase
-            .from('member_section_assignments')
-            .delete()
-            .in('id', sectionsToDelete);
-        }
+          .eq('church_id', churchId)
+          .eq('member_id', memberId)
+          .in('section_id', sectionIdsToDelete);
 
         if (delRes.error) {
           return { ok: false, assignments: [], error: delRes.error.message };
         }
       }
 
-      // 2. Upsert / update selected section assignments
+      // 2. Upsert / update selected section assignments using PK (member_id, section_id)
       const nextMemberAssignments: MemberSectionAssignment[] = [];
       for (const [sectionId, optionId] of Object.entries(desiredMap)) {
         if (!sectionId || !optionId) continue;
@@ -4725,7 +4697,9 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       }
 
       setDbMemberSectionAssignments((prev) => {
-        const withoutMember = prev.filter((a) => a.memberId !== memberId);
+        const withoutMember = prev.filter(
+          (a) => !(a.churchId === churchId && a.memberId === memberId)
+        );
         const next = [...withoutMember, ...nextMemberAssignments];
         memberSectionAssignmentsRef.current = next;
         return next;
@@ -5070,10 +5044,37 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
       }
 
-      const updatedMember = mapDbMemberToChurchMember(data);
+      const syncedAssignments = memberSectionAssignmentsRef.current.filter(
+        (a) => a.churchId === authorizedWorkspaceChurchId && a.memberId === updates.id
+      );
+      const sectionById = new Map(
+        memberSectionsRef.current
+          .filter((s) => s.churchId === authorizedWorkspaceChurchId)
+          .map((s) => [s.id, s])
+      );
+      const optionById = new Map(memberSectionOptionsRef.current.map((o) => [o.id, o]));
+      const hydratedAssignmentsMap: Record<string, string> = {};
+      const hydratedCustomSections: Record<string, string> = {
+        ...(mapDbMemberToChurchMember(data).customSections || {}),
+      };
+      for (const a of syncedAssignments) {
+        const sec = sectionById.get(a.sectionId);
+        const opt = optionById.get(a.optionId);
+        if (sec && opt && opt.sectionId === sec.id) {
+          hydratedAssignmentsMap[sec.id] = opt.id;
+          hydratedCustomSections[sec.name] = opt.name;
+        }
+      }
+
+      const rawUpdatedMember = mapDbMemberToChurchMember(data);
+      const updatedMember: ChurchMember = {
+        ...rawUpdatedMember,
+        sectionAssignments: hydratedAssignmentsMap,
+        customSections: hydratedCustomSections,
+      };
       setDbMembers((prev) => {
         const next = prev
-          .map((m) => (m.id === updatedMember.id ? updatedMember : m))
+          .map((m) => (m.id === updatedMember.id ? rawUpdatedMember : m))
           .sort((a, b) => a.fullName.localeCompare(b.fullName));
         membersRef.current = next;
         return next;

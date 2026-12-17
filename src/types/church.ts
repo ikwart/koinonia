@@ -142,13 +142,12 @@ export interface CustomMemberSection {
 }
 
 export interface MemberSectionAssignment {
-  id: string;
-  churchId?: string;
+  id?: string;
+  churchId: string;
   memberId: string;
   sectionId: string;
   optionId: string;
   createdAt?: string;
-  updatedAt?: string;
 }
 
 export interface ChurchMember {
