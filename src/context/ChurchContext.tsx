@@ -6237,6 +6237,11 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             serverMessage ||
               'You have reached the temporary limit for AI insights requests. Please wait a few minutes and try again.'
           );
+        } else if (response.status === 504) {
+          setAiReportError(
+            serverMessage ||
+              'The AI insights request timed out before finishing. Please try again in a moment.'
+          );
         } else {
           setAiReportError(
             serverMessage || 'Unable to generate AI insights right now. Please try again shortly.'

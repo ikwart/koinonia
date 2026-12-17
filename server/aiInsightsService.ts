@@ -10,6 +10,50 @@ const TIME_REGEX = /^\d{2}:\d{2}(:\d{2})?$/;
 const MAX_BODY_BYTES = 65_536; // 64 KB cap for summary JSON payload
 const MAX_GROUPS = 50;
 const MAX_TEXT_LEN = 120;
+const GEMINI_REQUEST_TIMEOUT_MS = 20_000;
+
+type AiInsightsStage =
+  | 'auth_get_user'
+  | 'db_authorization'
+  | 'rate_limit'
+  | 'ownership_checks'
+  | 'gemini_interaction';
+
+function logStageTiming(
+  stage: AiInsightsStage,
+  startedAtMs: number,
+  outcome: 'ok' | 'rejected' | 'error' | 'timeout'
+): void {
+  const durationMs = Math.max(0, Date.now() - startedAtMs);
+  console.info(`[AI Insights] stage=${stage} outcome=${outcome} durationMs=${durationMs}`);
+}
+
+function isGeminiTimeoutError(err: unknown, depth = 0): boolean {
+  if (!err || typeof err !== 'object' || depth > 3) return false;
+  const record = err as { name?: unknown; status?: unknown; statusCode?: unknown; cause?: unknown };
+  const name = typeof record.name === 'string' ? record.name : '';
+  if (
+    name === 'APIConnectionTimeoutError' ||
+    name === 'ContinuationTimeoutError' ||
+    name === 'RequestTimeoutError' ||
+    name === 'TimeoutError'
+  ) {
+    return true;
+  }
+  const status =
+    typeof record.status === 'number'
+      ? record.status
+      : typeof record.statusCode === 'number'
+      ? record.statusCode
+      : undefined;
+  if (status === 408 || status === 504) {
+    return true;
+  }
+  if (record.cause) {
+    return isGeminiTimeoutError(record.cause, depth + 1);
+  }
+  return false;
+}
 
 export interface AiInsightsHttpInput {
   method: string;
@@ -508,8 +552,10 @@ export async function handleAiInsightsRequest(
     }
   );
 
+  const authStartedAt = Date.now();
   const { data: userData, error: authError } = await authClient.auth.getUser(accessToken);
   if (authError || !userData?.user) {
+    logStageTiming('auth_get_user', authStartedAt, 'rejected');
     return jsonHttpResponse(401, origin, {
       error: 'Your session is invalid or has expired. Please sign in again.',
     });
@@ -517,10 +563,12 @@ export async function handleAiInsightsRequest(
 
   const authUser = userData.user;
   if (!authUser.email_confirmed_at) {
+    logStageTiming('auth_get_user', authStartedAt, 'rejected');
     return jsonHttpResponse(403, origin, {
       error: 'Please verify your email address before generating AI insights.',
     });
   }
+  logStageTiming('auth_get_user', authStartedAt, 'ok');
 
   // Use service-role DB client if available, otherwise user-scoped RLS client with verified JWT
   const dbClient: SupabaseClient = sbConfig.serviceRoleKey
@@ -538,12 +586,14 @@ export async function handleAiInsightsRequest(
       });
 
   // 3. Derive church membership and role from authoritative Supabase records
+  const dbAuthStartedAt = Date.now();
   const { data: memberships, error: memErr } = await dbClient
     .from('church_memberships')
     .select('id, church_id, role, status')
     .eq('user_id', authUser.id);
 
   if (memErr) {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'error');
     console.error('[AI Insights] Membership verification query failed:', memErr.code || memErr.message);
     return jsonHttpResponse(500, origin, {
       error: 'Unable to verify your church authorization right now.',
@@ -551,12 +601,14 @@ export async function handleAiInsightsRequest(
   }
 
   if (!memberships || memberships.length === 0) {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'rejected');
     return jsonHttpResponse(403, origin, {
       error: 'An active Church Administrator or Attendance Officer membership is required.',
     });
   }
 
   if (memberships.length > 1) {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'rejected');
     return jsonHttpResponse(403, origin, {
       error: 'Multiple church memberships detected for this account. Contact platform support.',
     });
@@ -564,12 +616,14 @@ export async function handleAiInsightsRequest(
 
   const membership = memberships[0];
   if (membership.status !== 'active') {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'rejected');
     return jsonHttpResponse(403, origin, {
       error: 'Your church membership is inactive.',
     });
   }
 
   if (membership.role !== 'church_admin' && membership.role !== 'attendance_officer') {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'rejected');
     return jsonHttpResponse(403, origin, {
       error: 'Only authorized Church Administrators and Attendance Officers can access AI insights.',
     });
@@ -582,6 +636,7 @@ export async function handleAiInsightsRequest(
     .maybeSingle();
 
   if (churchErr) {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'error');
     console.error('[AI Insights] Church verification query failed:', churchErr.code || churchErr.message);
     return jsonHttpResponse(500, origin, {
       error: 'Unable to verify your church workspace right now.',
@@ -589,12 +644,15 @@ export async function handleAiInsightsRequest(
   }
 
   if (!churchRow || churchRow.status !== 'active') {
+    logStageTiming('db_authorization', dbAuthStartedAt, 'rejected');
     return jsonHttpResponse(403, origin, {
       error: 'Your church workspace is not active.',
     });
   }
+  logStageTiming('db_authorization', dbAuthStartedAt, 'ok');
 
   // 4. Rate limiting (per-user, per-church, and per-IP) before validating heavy work or invoking Gemini
+  const rateLimitStartedAt = Date.now();
   const ipHash = hashIpForRateLimit(input.clientIp);
   const rateResult = await enforceRateLimits([
     {
@@ -618,6 +676,7 @@ export async function handleAiInsightsRequest(
   ]);
 
   if (rateResult.serviceUnavailable) {
+    logStageTiming('rate_limit', rateLimitStartedAt, 'error');
     return jsonHttpResponse(
       503,
       origin,
@@ -632,6 +691,7 @@ export async function handleAiInsightsRequest(
   }
 
   if (!rateResult.allowed) {
+    logStageTiming('rate_limit', rateLimitStartedAt, 'rejected');
     return jsonHttpResponse(
       429,
       origin,
@@ -646,6 +706,7 @@ export async function handleAiInsightsRequest(
       }
     );
   }
+  logStageTiming('rate_limit', rateLimitStartedAt, 'ok');
 
   // 5. Parse and validate request payload
   let parsedBody: unknown;
@@ -673,6 +734,7 @@ export async function handleAiInsightsRequest(
   }
 
   // Verify sessionId (if provided) belongs strictly to the authorized church
+  const ownershipStartedAt = Date.now();
   if (validated.sessionId) {
     const { data: sessionRow, error: sessionErr } = await dbClient
       .from('service_sessions')
@@ -681,6 +743,7 @@ export async function handleAiInsightsRequest(
       .maybeSingle();
 
     if (sessionErr) {
+      logStageTiming('ownership_checks', ownershipStartedAt, 'error');
       console.error('[AI Insights] Session ownership check failed:', sessionErr.code || sessionErr.message);
       return jsonHttpResponse(500, origin, {
         error: 'Unable to validate the selected service session.',
@@ -688,6 +751,7 @@ export async function handleAiInsightsRequest(
     }
 
     if (!sessionRow || sessionRow.church_id !== churchRow.id) {
+      logStageTiming('ownership_checks', ownershipStartedAt, 'rejected');
       return jsonHttpResponse(403, origin, {
         error: 'The selected service session does not belong to your church.',
       });
@@ -706,6 +770,7 @@ export async function handleAiInsightsRequest(
       .in('id', suppliedGroupIds);
 
     if (groupsErr) {
+      logStageTiming('ownership_checks', ownershipStartedAt, 'error');
       console.error('[AI Insights] Group ownership check failed:', groupsErr.code || groupsErr.message);
       return jsonHttpResponse(500, origin, {
         error: 'Unable to validate service group ownership.',
@@ -714,11 +779,13 @@ export async function handleAiInsightsRequest(
 
     const ownedIdSet = new Set((ownedGroups || []).map((g) => g.id));
     if (suppliedGroupIds.some((id) => !ownedIdSet.has(id))) {
+      logStageTiming('ownership_checks', ownershipStartedAt, 'rejected');
       return jsonHttpResponse(403, origin, {
         error: 'One or more requested service groups do not belong to your church.',
       });
     }
   }
+  logStageTiming('ownership_checks', ownershipStartedAt, 'ok');
 
   // 6. Verify Gemini server-side API key (never return fabricated fallback insights)
   const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -730,10 +797,12 @@ export async function handleAiInsightsRequest(
   }
 
   // 7. Invoke Gemini via @google/genai Interactions API (store: false, server-side only)
+  const geminiStartedAt = Date.now();
   try {
     const ai = new GoogleGenAI({
       apiKey: geminiApiKey,
       httpOptions: {
+        timeout: GEMINI_REQUEST_TIMEOUT_MS,
         headers: {
           'User-Agent': 'aistudio-build',
         },
@@ -772,59 +841,66 @@ Output valid JSON matching the requested schema:
 - bottlenecks: 2-3 constructive observations on arrival lag, traffic, or late patterns.
 - pastoralRecommendations: 3 actionable, gracious suggestions for leadership to shepherd and support groups.`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      system_instruction: systemInstruction,
-      input: `Analyze this church attendance snapshot:\n${JSON.stringify(sanitizedDataForModel)}`,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            summary: { type: 'string' },
-            highlights: {
-              type: 'array',
-              items: { type: 'string' },
-            },
-            groupAnalysis: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  groupName: { type: 'string' },
-                  verdict: {
-                    type: 'string',
-                    enum: ['Excellent', 'Stable', 'Needs Attention'],
+    const interaction = await ai.interactions.create(
+      {
+        model: 'gemini-4-hydrogen',
+        system_instruction: systemInstruction,
+        input: `Analyze this church attendance snapshot:\n${JSON.stringify(sanitizedDataForModel)}`,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              summary: { type: 'string' },
+              highlights: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              groupAnalysis: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    groupName: { type: 'string' },
+                    verdict: {
+                      type: 'string',
+                      enum: ['Excellent', 'Stable', 'Needs Attention'],
+                    },
+                    detail: { type: 'string' },
                   },
-                  detail: { type: 'string' },
+                  required: ['groupName', 'verdict', 'detail'],
                 },
-                required: ['groupName', 'verdict', 'detail'],
+              },
+              bottlenecks: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              pastoralRecommendations: {
+                type: 'array',
+                items: { type: 'string' },
               },
             },
-            bottlenecks: {
-              type: 'array',
-              items: { type: 'string' },
-            },
-            pastoralRecommendations: {
-              type: 'array',
-              items: { type: 'string' },
-            },
+            required: [
+              'summary',
+              'highlights',
+              'groupAnalysis',
+              'bottlenecks',
+              'pastoralRecommendations',
+            ],
           },
-          required: [
-            'summary',
-            'highlights',
-            'groupAnalysis',
-            'bottlenecks',
-            'pastoralRecommendations',
-          ],
         },
       },
-    });
+      {
+        timeout_ms: GEMINI_REQUEST_TIMEOUT_MS,
+        retries: { strategy: 'none' },
+      }
+    );
 
     const rawOutput = interaction.output_text?.trim() || '';
     if (!rawOutput) {
+      logStageTiming('gemini_interaction', geminiStartedAt, 'error');
       return jsonHttpResponse(502, origin, {
         error: 'The AI service returned an empty response. Please try again.',
       });
@@ -834,6 +910,7 @@ Output valid JSON matching the requested schema:
     try {
       modelJson = JSON.parse(rawOutput);
     } catch {
+      logStageTiming('gemini_interaction', geminiStartedAt, 'error');
       return jsonHttpResponse(502, origin, {
         error: 'The AI service returned an invalid response format. Please try again.',
       });
@@ -841,11 +918,13 @@ Output valid JSON matching the requested schema:
 
     const sanitizedReport = sanitizeAiReportPayload(modelJson);
     if (!sanitizedReport) {
+      logStageTiming('gemini_interaction', geminiStartedAt, 'error');
       return jsonHttpResponse(502, origin, {
         error: 'The AI service response was incomplete. Please try again.',
       });
     }
 
+    logStageTiming('gemini_interaction', geminiStartedAt, 'ok');
     return jsonHttpResponse(
       200,
       origin,
@@ -863,6 +942,14 @@ Output valid JSON matching the requested schema:
       }
     );
   } catch (err: unknown) {
+    if (isGeminiTimeoutError(err)) {
+      logStageTiming('gemini_interaction', geminiStartedAt, 'timeout');
+      return jsonHttpResponse(504, origin, {
+        error: 'The AI insights service took too long to respond. Please try again in a moment.',
+      });
+    }
+
+    logStageTiming('gemini_interaction', geminiStartedAt, 'error');
     const statusCode =
       typeof (err as { status?: unknown })?.status === 'number'
         ? (err as { status: number }).status
