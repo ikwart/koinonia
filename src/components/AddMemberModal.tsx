@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useChurch, STANDARD_SERVICE_GROUP_PRESETS } from '../context/ChurchContext';
 import {
   X,
@@ -11,8 +11,13 @@ import {
   Layers,
   Trash2,
   Edit2,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import { ChurchMember, ServiceGroup } from '../types/church';
+import { MemberAvatar } from './MemberAvatar';
+import { AppleModal } from './MotionPrimitives';
+import { MEMBER_PHOTO_ACCEPT, processMemberPhotoFile } from '../lib/imageUpload';
 
 interface AddMemberModalProps {
   isOpen: boolean;
@@ -62,6 +67,11 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
   const [residentialAddress, setResidentialAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [autoCheckIn, setAutoCheckIn] = useState(true);
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -134,13 +144,33 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
     }
   }, [isOpen, serviceGroups, groupId]);
 
-  if (!isOpen || !canManageMembers) return null;
+  const isBusy = isSubmitting || isSavingDept || isMutatingSection || isProcessingPhoto;
 
-  const isBusy = isSubmitting || isSavingDept || isMutatingSection;
+  const handlePhotoFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    setPhotoError(null);
+    setIsProcessingPhoto(true);
+    try {
+      const result = await processMemberPhotoFile(file);
+      if (!result.ok) {
+        setPhotoError(result.error);
+        return;
+      }
+      setPhotoDataUrl(result.dataUrl);
+    } finally {
+      setIsProcessingPhoto(false);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+    }
+  };
 
   const handleClose = () => {
     if (isBusy) return;
     setErrorMsg(null);
+    setPhotoError(null);
+    setPhotoDataUrl(null);
+    setIsDraggingPhoto(false);
     setIsCreatingDept(false);
     setIsCreatingSection(false);
     setAddingOptionForSectionId(null);
@@ -441,6 +471,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
         residentialAddress: residentialAddress.trim() || undefined,
         sectionAssignments: cleanedAssignments,
         notes: notes.trim() || undefined,
+        avatarSeed: photoDataUrl,
       });
 
       if (!res.success || !res.member) {
@@ -472,6 +503,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
       setResidentialAddress('');
       setSelectedSectionValues({});
       setNotes('');
+      setPhotoDataUrl(null);
+      setPhotoError(null);
       setIsCreatingDept(false);
       setNewDeptName('');
       setIsCreatingSection(false);
@@ -492,12 +525,20 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
     }
   };
 
+  const shouldRenderModal = isOpen && canManageMembers;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-lg w-full shadow-2xl max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center">
+    <AppleModal
+      isOpen={shouldRenderModal}
+      onClose={handleClose}
+      maxWidthClass="max-w-lg"
+      ariaLabel="Register New Church Member"
+      disableBackdropClose={isBusy}
+    >
+      <div className="p-6">
+        <div className="flex items-center justify-between pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center">
               <UserPlus className="w-4 h-4" />
             </div>
             <div>
@@ -514,20 +555,119 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
             type="button"
             onClick={handleClose}
             disabled={isBusy}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-md disabled:opacity-50"
+            aria-label="Close modal"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {errorMsg && (
-          <div className="mt-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
+          <div className="mt-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {/* Member Profile Photo Upload */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!isBusy) setIsDraggingPhoto(true);
+            }}
+            onDragLeave={() => setIsDraggingPhoto(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingPhoto(false);
+              if (isBusy) return;
+              const droppedFile = e.dataTransfer.files?.[0];
+              void handlePhotoFile(droppedFile);
+            }}
+            className={`flex items-center gap-4 p-3.5 rounded-2xl border border-dashed transition-colors ${
+              isDraggingPhoto
+                ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30'
+                : 'border-black/[0.12] dark:border-white/[0.14] bg-slate-50/80 dark:bg-slate-800/40'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              disabled={isBusy}
+              className="relative group shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              title="Upload member photo"
+            >
+              <MemberAvatar
+                fullName={fullName || 'New Member'}
+                avatarSeed={photoDataUrl}
+                size="xl"
+              />
+              <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                {isProcessingPhoto ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Camera className="w-5 h-5" />
+                )}
+              </span>
+            </button>
+
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Profile Picture <span className="font-normal text-slate-400">(optional)</span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                Upload or drop a JPG, PNG, or WebP photo. Automatically cropped and optimized.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept={MEMBER_PHOTO_ACCEPT}
+                  disabled={isBusy}
+                  onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-black/[0.08] dark:border-white/[0.1] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                >
+                  {isProcessingPhoto ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{photoDataUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                    </>
+                  )}
+                </button>
+                {photoDataUrl && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      setPhotoDataUrl(null);
+                      setPhotoError(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+              {photoError && (
+                <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                  {photoError}
+                </p>
+              )}
+            </div>
+          </div>
+
           {/* Name */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -1277,6 +1417,6 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
           </div>
         </form>
       </div>
-    </div>
+    </AppleModal>
   );
 };

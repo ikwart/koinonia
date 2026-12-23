@@ -3,6 +3,8 @@ import { useChurch } from '../context/ChurchContext';
 import { formatTime12h } from '../data/seedData';
 import { Sliders } from 'lucide-react';
 import { ServiceGroup, ChurchMember } from '../types/church';
+import { MemberAvatar } from './MemberAvatar';
+import { AppleModal } from './MotionPrimitives';
 
 interface GroupAttendanceViewProps {
   onOpenMemberProfile: (member: ChurchMember) => void;
@@ -132,7 +134,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+      <div className="apple-card p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -280,7 +282,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
 
       {/* Selected Group Detail Section */}
       {activeGroupData && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5">
+        <div className="apple-card p-5 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -380,9 +382,17 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                         <td className="py-3 px-3 font-semibold text-slate-900 dark:text-slate-100">
                           <button
                             onClick={() => onOpenMemberProfile(member)}
-                            className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left"
+                            className="inline-flex items-center gap-2.5 hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left"
                           >
-                            {member.fullName}
+                            <MemberAvatar
+                              fullName={member.fullName}
+                              avatarSeed={member.avatarSeed}
+                              churchId={member.churchId}
+                              memberId={member.id}
+                              isActive={member.isActive}
+                              size="xs"
+                            />
+                            <span>{member.fullName}</span>
                           </button>
                         </td>
                         <td className="py-3 px-3 font-mono text-slate-500 tabular-nums">
@@ -452,9 +462,14 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
       )}
 
       {/* Adjust Group Call Time Modal */}
-      {editingCallTimeGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-md w-full shadow-xl">
+      <AppleModal
+        isOpen={Boolean(editingCallTimeGroup)}
+        onClose={() => setEditingCallTimeGroup(null)}
+        maxWidthClass="max-w-md"
+        ariaLabel="Configure Duty Arrival Buffer"
+      >
+        {editingCallTimeGroup && (
+          <div className="p-6">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Configure Duty Arrival Buffer
             </h3>
@@ -505,8 +520,8 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </AppleModal>
     </div>
   );
 };

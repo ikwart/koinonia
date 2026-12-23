@@ -18,8 +18,13 @@ import {
   Plus,
   Layers,
   Trash2,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import { ChurchMember, ServiceGroup } from '../types/church';
+import { MemberAvatar } from './MemberAvatar';
+import { AppleModal } from './MotionPrimitives';
+import { MEMBER_PHOTO_ACCEPT, processMemberPhotoFile } from '../lib/imageUpload';
 
 interface MemberProfileModalProps {
   member: ChurchMember | null;
@@ -85,6 +90,9 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   const [roleInGroup, setRoleInGroup] = useState<ChurchMember['roleInGroup']>('Member');
   const [selectedSectionValues, setSelectedSectionValues] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
+  const [avatarDraft, setAvatarDraft] = useState<string | null | undefined>(undefined);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Quick inline "+ Add option", rename, and delete confirmation per existing section
   const [addingOptionForSectionId, setAddingOptionForSectionId] = useState<string | null>(null);
@@ -185,15 +193,52 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       setRoleInGroup(member.roleInGroup);
       setSelectedSectionValues(member.sectionAssignments ? { ...member.sectionAssignments } : {});
       setNotes(member.notes || '');
+      setAvatarDraft(undefined);
     }
   }, [member, currentYear, isEditingProfile, isEditingNotes]);
 
-  if (!member) return null;
+  const isBusy = isSaving || isSavingDept || isMutatingSection || isProcessingPhoto;
+  const group = member?.groupId ? serviceGroups.find(g => g.id === member.groupId) : undefined;
+  const todayRecord = member ? todayRecords.find(r => r.memberId === member.id) : undefined;
+  const memberAllRecords = member ? attendanceRecords.filter(r => r.memberId === member.id) : [];
 
-  const isBusy = isSaving || isSavingDept || isMutatingSection;
-  const group = member.groupId ? serviceGroups.find(g => g.id === member.groupId) : undefined;
-  const todayRecord = todayRecords.find(r => r.memberId === member.id);
-  const memberAllRecords = attendanceRecords.filter(r => r.memberId === member.id);
+  const handlePhotoSelect = async (file: File | null | undefined, saveImmediately = false) => {
+    if (!file || !member || !canManageMembers) return;
+    setIsProcessingPhoto(true);
+    setFeedback(null);
+    try {
+      const res = await processMemberPhotoFile(file);
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: res.error });
+        return;
+      }
+      if (saveImmediately && !isEditingProfile) {
+        const updateRes = await updateMember({
+          id: member.id,
+          avatarSeed: res.dataUrl,
+        });
+        setFeedback({
+          type: updateRes.success ? 'success' : 'error',
+          text: updateRes.success ? 'Profile photo updated.' : updateRes.message,
+        });
+      } else {
+        setAvatarDraft(res.dataUrl);
+      }
+    } finally {
+      setIsProcessingPhoto(false);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+    }
+  };
+
+  if (!member) {
+    return (
+      <AppleModal isOpen={false} onClose={onClose} maxWidthClass="max-w-xl">
+        <div />
+      </AppleModal>
+    );
+  }
 
   const handleGroupSelectChange = (val: string) => {
     if (val === '__create_new__') {
@@ -469,9 +514,11 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
         joinedYear,
         sectionAssignments: cleanedAssignments,
         notes: notes.trim() || null,
+        ...(avatarDraft !== undefined ? { avatarSeed: avatarDraft } : {}),
       });
 
       if (res.success) {
+        setAvatarDraft(undefined);
         setIsEditingProfile(false);
         setFeedback({ type: 'success', text: res.message });
       } else {
@@ -542,27 +589,63 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   const punctualityScore = totalLogged > 0 ? Math.round((onTimeLogged / totalLogged) * 100) : 100;
   const memberSectionEntries = Object.entries(member.customSections || {});
 
+  const displayedAvatarSeed = avatarDraft !== undefined ? avatarDraft : member.avatarSeed;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 max-w-xl w-full shadow-2xl max-h-[90vh] overflow-y-auto">
+    <AppleModal
+      isOpen={Boolean(member)}
+      onClose={onClose}
+      maxWidthClass="max-w-xl"
+      ariaLabel={`${member.fullName} profile`}
+      disableBackdropClose={isBusy}
+    >
+      <div className="p-6">
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept={MEMBER_PHOTO_ACCEPT}
+          disabled={isBusy}
+          onChange={(e) => void handlePhotoSelect(e.target.files?.[0], !isEditingProfile)}
+          className="hidden"
+        />
+
         {/* Header */}
-        <div className="flex items-start justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-12 h-12 rounded-full font-bold text-sm flex items-center justify-center shrink-0 ${
-                member.isActive
-                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-200'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              {member.fullName
-                .split(' ')
-                .filter(Boolean)
-                .map(n => n[0])
-                .join('')
-                .substring(0, 2)
-                .toUpperCase()}
-            </div>
+        <div className="flex items-start justify-between pb-4 border-b border-black/[0.06] dark:border-white/[0.08] gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {canManageMembers ? (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => photoInputRef.current?.click()}
+                title="Click to upload or change profile photo"
+                className="relative group shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              >
+                <MemberAvatar
+                  fullName={member.fullName}
+                  avatarSeed={displayedAvatarSeed}
+                  churchId={member.churchId}
+                  memberId={member.id}
+                  isActive={member.isActive}
+                  size="lg"
+                />
+                <span className="absolute inset-0 rounded-full bg-slate-900/45 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  {isProcessingPhoto ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Camera className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+            ) : (
+              <MemberAvatar
+                fullName={member.fullName}
+                avatarSeed={displayedAvatarSeed}
+                churchId={member.churchId}
+                memberId={member.id}
+                isActive={member.isActive}
+                size="lg"
+              />
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -644,6 +727,43 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               <span className="font-mono text-[11px] text-slate-500">
                 Code: {member.memberCode} (immutable)
               </span>
+            </div>
+
+            {/* Profile Photo Controls */}
+            <div className="flex items-center gap-3.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-black/[0.06] dark:border-white/[0.08]">
+              <MemberAvatar
+                fullName={fullName || member.fullName}
+                avatarSeed={displayedAvatarSeed}
+                churchId={member.churchId}
+                memberId={member.id}
+                size="lg"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 disabled:opacity-50 transition-colors"
+                >
+                  {isProcessingPhoto ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{displayedAvatarSeed ? 'Change Photo' : 'Upload Photo'}</span>
+                </button>
+                {displayedAvatarSeed && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setAvatarDraft(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1629,12 +1749,12 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
           <button
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors"
           >
             Close
           </button>
         </div>
       </div>
-    </div>
+    </AppleModal>
   );
 };

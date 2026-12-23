@@ -37,6 +37,11 @@ import {
 } from '../data/seedData';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured, supabaseConfigError } from '../lib/supabase';
+import {
+  isSafeImageSrc,
+  resolveMemberAvatarSrc,
+  saveLocalMemberAvatar,
+} from '../lib/imageUpload';
 import { useRef } from 'react';
 
 export interface RegisterChurchInput {
@@ -665,7 +670,7 @@ function mapDbMemberToChurchMember(row: {
       : new Date().toISOString().split('T')[0],
     customSections: decoded.customSections,
     sectionAssignments: {},
-    avatarSeed: row.avatar_seed ?? null,
+    avatarSeed: resolveMemberAvatarSrc(row.avatar_seed, row.church_id, row.id),
     isActive: row.is_active !== false,
     notes: decoded.notes,
     createdAt: row.created_at ?? undefined,
@@ -5235,7 +5240,10 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         input.joinedYear === currentYear ? todayIso : `${input.joinedYear}-01-01`;
     }
 
-    const insertPayload = {
+    const safeAvatar =
+      input.avatarSeed && isSafeImageSrc(input.avatarSeed) ? input.avatarSeed.trim() : null;
+
+    const insertPayload: Record<string, unknown> = {
       church_id: authorizedWorkspaceChurchId,
       // Omit member_code so the Supabase database trigger generates KT-000001 per church
       full_name: trimmedName,
@@ -5249,13 +5257,34 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       is_active: true,
       notes: dbNotes,
     };
+    if (safeAvatar) {
+      insertPayload.avatar_seed = safeAvatar;
+    }
 
     try {
-      const { data, error } = await supabase
+      let usedAvatarFallback = false;
+      let { data, error } = await supabase
         .from('members')
         .insert(insertPayload)
         .select(MEMBER_SELECT_COLUMNS)
         .single();
+
+      if (
+        error &&
+        safeAvatar &&
+        /value too long|character varying|avatar_seed|column.*does not exist/i.test(error.message || '')
+      ) {
+        usedAvatarFallback = true;
+        const fallbackPayload = { ...insertPayload };
+        delete fallbackPayload.avatar_seed;
+        const retry = await supabase
+          .from('members')
+          .insert(fallbackPayload)
+          .select(MEMBER_SELECT_COLUMNS)
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error || !data) {
         return {
@@ -5264,7 +5293,19 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         };
       }
 
-      const created = mapDbMemberToChurchMember(data);
+      if (safeAvatar) {
+        if (usedAvatarFallback) {
+          saveLocalMemberAvatar(authorizedWorkspaceChurchId, data.id, safeAvatar);
+        } else {
+          saveLocalMemberAvatar(authorizedWorkspaceChurchId, data.id, null);
+        }
+      }
+
+      const mappedCreated = mapDbMemberToChurchMember(data);
+      const created: ChurchMember =
+        safeAvatar && !mappedCreated.avatarSeed
+          ? { ...mappedCreated, avatarSeed: safeAvatar }
+          : mappedCreated;
       let hydratedAssignmentsMap: Record<string, string> = {};
       let hydratedCustomSections: Record<string, string> = {};
 
@@ -5456,6 +5497,15 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       patch.is_active = updates.isActive;
     }
 
+    const hasAvatarUpdate = updates.avatarSeed !== undefined;
+    const nextAvatar =
+      hasAvatarUpdate && updates.avatarSeed && isSafeImageSrc(updates.avatarSeed)
+        ? updates.avatarSeed.trim()
+        : null;
+    if (hasAvatarUpdate) {
+      patch.avatar_seed = nextAvatar;
+    }
+
     let resolvedSectionMap: Record<string, string> | null = null;
     if (updates.sectionAssignments !== undefined || updates.customSections !== undefined) {
       const resolved = resolveDesiredSectionAssignments(
@@ -5473,7 +5523,8 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
 
     try {
-      const { data, error } = await supabase
+      let usedAvatarFallback = false;
+      let { data, error } = await supabase
         .from('members')
         .update(patch)
         .eq('id', updates.id)
@@ -5481,11 +5532,51 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         .select(MEMBER_SELECT_COLUMNS)
         .single();
 
+      if (
+        error &&
+        hasAvatarUpdate &&
+        /value too long|character varying|avatar_seed|column.*does not exist/i.test(error.message || '')
+      ) {
+        usedAvatarFallback = true;
+        const fallbackPatch = { ...patch };
+        delete fallbackPatch.avatar_seed;
+        if (Object.keys(fallbackPatch).length === 0) {
+          const refetched = await supabase
+            .from('members')
+            .select(MEMBER_SELECT_COLUMNS)
+            .eq('id', updates.id)
+            .eq('church_id', authorizedWorkspaceChurchId)
+            .single();
+          data = refetched.data;
+          error = refetched.error;
+        } else {
+          const retry = await supabase
+            .from('members')
+            .update(fallbackPatch)
+            .eq('id', updates.id)
+            .eq('church_id', authorizedWorkspaceChurchId)
+            .select(MEMBER_SELECT_COLUMNS)
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
+      }
+
       if (error || !data) {
         return {
           success: false,
           message: error?.message || 'Unable to update member details.',
         };
+      }
+
+      if (hasAvatarUpdate) {
+        if (nextAvatar === null) {
+          saveLocalMemberAvatar(authorizedWorkspaceChurchId, updates.id, null);
+        } else if (usedAvatarFallback) {
+          saveLocalMemberAvatar(authorizedWorkspaceChurchId, updates.id, nextAvatar);
+        } else {
+          saveLocalMemberAvatar(authorizedWorkspaceChurchId, updates.id, null);
+        }
       }
 
       if (resolvedSectionMap !== null) {
@@ -5512,8 +5603,9 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       );
       const optionById = new Map(memberSectionOptionsRef.current.map((o) => [o.id, o]));
       const hydratedAssignmentsMap: Record<string, string> = {};
+      const mappedRaw = mapDbMemberToChurchMember(data);
       const hydratedCustomSections: Record<string, string> = {
-        ...(mapDbMemberToChurchMember(data).customSections || {}),
+        ...(mappedRaw.customSections || {}),
       };
       for (const a of syncedAssignments) {
         const sec = sectionById.get(a.sectionId);
@@ -5524,7 +5616,9 @@ export const ChurchProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
       }
 
-      const rawUpdatedMember = mapDbMemberToChurchMember(data);
+      const rawUpdatedMember: ChurchMember = hasAvatarUpdate
+        ? { ...mappedRaw, avatarSeed: nextAvatar }
+        : mappedRaw;
       const updatedMember: ChurchMember = {
         ...rawUpdatedMember,
         sectionAssignments: hydratedAssignmentsMap,

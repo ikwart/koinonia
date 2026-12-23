@@ -190,6 +190,7 @@ export interface CreateMemberInput {
   joinedYear?: number;
   customSections?: Record<string, string>;
   sectionAssignments?: Record<string, string>; // sectionId -> optionId
+  avatarSeed?: string | null;
   notes?: string;
 }
 
@@ -207,6 +208,7 @@ export interface UpdateMemberInput {
   joinedYear?: number;
   customSections?: Record<string, string>;
   sectionAssignments?: Record<string, string>; // sectionId -> optionId
+  avatarSeed?: string | null;
   isActive?: boolean;
   notes?: string | null;
 }

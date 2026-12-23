@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { ChurchProvider, useChurch } from './context/ChurchContext';
 import { PublicHomePage } from './components/PublicHomePage';
 import {
@@ -16,6 +17,7 @@ import { Navbar, WorkspaceSection } from './components/Navbar';
 import { CheckInStation } from './components/CheckInStation';
 import { GroupAttendanceView } from './components/GroupAttendanceView';
 import { GroupManagementModule } from './components/GroupManagementModule';
+import { CelebrationsModule } from './components/CelebrationsModule';
 import { ReportingAnalyticsModule } from './components/ReportingAnalyticsModule';
 import { LeadershipInsights } from './components/LeadershipInsights';
 import { MemberDirectory } from './components/MemberDirectory';
@@ -23,6 +25,7 @@ import { KioskMode } from './components/KioskMode';
 import { AddMemberModal } from './components/AddMemberModal';
 import { MemberProfileModal } from './components/MemberProfileModal';
 import { PrintReportModal } from './components/PrintReportModal';
+import { PageTransition, APPLE_SNAP_SPRING } from './components/MotionPrimitives';
 import { RotateCcw } from 'lucide-react';
 
 function ChurchWorkspaceShell({
@@ -149,114 +152,137 @@ function ChurchWorkspaceShell({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+    <div className="min-h-screen bg-[#f5f5f7] dark:bg-[#0b0d12] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
       <Navbar
         activeSection={effectiveSection}
         churchSlug={churchSlug}
         onOpenReportModal={() => setIsPrintModalOpen(true)}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {(effectiveSection === 'overview' || effectiveSection === 'attendance') && (
-          <CheckInStation
-            onOpenAddMember={() => {
-              if (canManageMembers) setIsAddMemberOpen(true);
-            }}
-            onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
-          />
-        )}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <AnimatePresence mode="wait">
+          <PageTransition routeKey={effectiveSection} className="space-y-6">
+            {(effectiveSection === 'overview' || effectiveSection === 'attendance') && (
+              <CheckInStation
+                onOpenAddMember={() => {
+                  if (canManageMembers) setIsAddMemberOpen(true);
+                }}
+                onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
+              />
+            )}
 
-        {effectiveSection === 'members' && (
-          <MemberDirectory
-            onOpenAddMember={() => {
-              if (canManageMembers) setIsAddMemberOpen(true);
-            }}
-            onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
-          />
-        )}
+            {effectiveSection === 'members' && (
+              <MemberDirectory
+                onOpenAddMember={() => {
+                  if (canManageMembers) setIsAddMemberOpen(true);
+                }}
+                onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
+              />
+            )}
 
-        {effectiveSection === 'groups' && (
-          <div className="space-y-5">
-            {(isChurchAdmin || isSuperAdmin) && (
-              <div className="inline-flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs shadow-xs">
-                <button
-                  onClick={() => setGroupsSubView('turnout')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
-                    groupsSubView === 'turnout'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  Group Attendance &amp; Duty Punctuality
-                </button>
-                <button
-                  onClick={() => setGroupsSubView('manage')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
-                    groupsSubView === 'manage'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  Manage Groups &amp; Member Assignments
-                </button>
+            {effectiveSection === 'groups' && (
+              <div className="space-y-5">
+                {(isChurchAdmin || isSuperAdmin) && (
+                  <div className="inline-flex items-center gap-1 p-1 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] rounded-2xl text-xs shadow-xs">
+                    {[
+                      { id: 'turnout' as const, label: 'Group Attendance & Duty Punctuality' },
+                      { id: 'manage' as const, label: 'Manage Groups & Member Assignments' },
+                    ].map((tab) => {
+                      const active = groupsSubView === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setGroupsSubView(tab.id)}
+                          className={`relative px-3.5 py-1.5 font-semibold rounded-xl transition-colors ${
+                            active
+                              ? 'text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="groups-subview-pill"
+                              transition={APPLE_SNAP_SPRING}
+                              className="absolute inset-0 rounded-xl bg-blue-600 shadow-xs"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {groupsSubView === 'manage' && (isChurchAdmin || isSuperAdmin) ? (
+                  <GroupManagementModule />
+                ) : (
+                  <GroupAttendanceView onOpenMemberProfile={(m) => setSelectedMemberId(m.id)} />
+                )}
               </div>
             )}
 
-            {groupsSubView === 'manage' && (isChurchAdmin || isSuperAdmin) ? (
-              <GroupManagementModule />
-            ) : (
-              <GroupAttendanceView onOpenMemberProfile={(m) => setSelectedMemberId(m.id)} />
+            {effectiveSection === 'celebrations' && (
+              <CelebrationsModule
+                onOpenMemberProfile={(m) => setSelectedMemberId(m.id)}
+                onNavigateToMembers={() => navigate(`/app/${churchSlug}/members`)}
+              />
             )}
-          </div>
-        )}
 
-        {effectiveSection === 'reports' && (
-          <div className="space-y-5">
-            {(isChurchAdmin || isSuperAdmin) && (
-              <div className="inline-flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs shadow-xs">
-                <button
-                  onClick={() => setReportsSubView('analytics')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
-                    reportsSubView === 'analytics'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  Multi-Period Analytics &amp; Ledger
-                </button>
-                <button
-                  onClick={() => setReportsSubView('insights')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-md transition-colors ${
-                    reportsSubView === 'insights'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  Arrival Waves &amp; Pastoral Insights
-                </button>
+            {effectiveSection === 'reports' && (
+              <div className="space-y-5">
+                {(isChurchAdmin || isSuperAdmin) && (
+                  <div className="inline-flex items-center gap-1 p-1 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] rounded-2xl text-xs shadow-xs">
+                    {[
+                      { id: 'analytics' as const, label: 'Multi-Period Analytics & Ledger' },
+                      { id: 'insights' as const, label: 'Arrival Waves & Pastoral Insights' },
+                    ].map((tab) => {
+                      const active = reportsSubView === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setReportsSubView(tab.id)}
+                          className={`relative px-3.5 py-1.5 font-semibold rounded-xl transition-colors ${
+                            active
+                              ? 'text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="reports-subview-pill"
+                              transition={APPLE_SNAP_SPRING}
+                              className="absolute inset-0 rounded-xl bg-blue-600 shadow-xs"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {reportsSubView === 'insights' && (isChurchAdmin || isSuperAdmin) ? (
+                  <LeadershipInsights onOpenReportModal={() => setIsPrintModalOpen(true)} />
+                ) : (
+                  <ReportingAnalyticsModule onOpenMemberProfile={(m) => setSelectedMemberId(m.id)} />
+                )}
               </div>
             )}
 
-            {reportsSubView === 'insights' && (isChurchAdmin || isSuperAdmin) ? (
-              <LeadershipInsights onOpenReportModal={() => setIsPrintModalOpen(true)} />
-            ) : (
-              <ReportingAnalyticsModule onOpenMemberProfile={(m) => setSelectedMemberId(m.id)} />
+            {effectiveSection === 'settings' && (isChurchAdmin || isSuperAdmin) && (
+              <ChurchSettingsModule />
             )}
-          </div>
-        )}
-
-        {effectiveSection === 'settings' && (isChurchAdmin || isSuperAdmin) && (
-          <ChurchSettingsModule />
-        )}
+          </PageTransition>
+        </AnimatePresence>
       </main>
 
       {/* Clean Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-5 text-xs text-slate-500 dark:text-slate-400">
+      <footer className="border-t border-black/[0.06] dark:border-white/[0.07] bg-white/70 dark:bg-[#11131a]/70 backdrop-blur-md py-5 text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-slate-700 dark:text-slate-300">Koinonia Time</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{targetChurch.name}</span>
             <span aria-hidden="true">·</span>
-            <span>{targetChurch.name}</span>
+            <span>Koinonia Time</span>
           </div>
 
           <div className="flex items-center gap-4">
@@ -387,6 +413,7 @@ function AppRouter() {
       'attendance',
       'members',
       'groups',
+      'celebrations',
       'reports',
       'settings',
       'kiosk',
@@ -419,8 +446,10 @@ function AppRouter() {
 
 export default function App() {
   return (
-    <ChurchProvider>
-      <AppRouter />
-    </ChurchProvider>
+    <MotionConfig reducedMotion="user">
+      <ChurchProvider>
+        <AppRouter />
+      </ChurchProvider>
+    </MotionConfig>
   );
 }

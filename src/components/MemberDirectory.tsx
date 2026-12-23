@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { motion } from 'motion/react';
 import { useChurch } from '../context/ChurchContext';
 import {
   Search,
@@ -15,6 +16,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { ChurchMember } from '../types/church';
+import { MemberAvatar } from './MemberAvatar';
+import { APPLE_EASE } from './MotionPrimitives';
 
 interface MemberDirectoryProps {
   onOpenAddMember: () => void;
@@ -106,7 +109,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+      <div className="apple-card p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -183,7 +186,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs space-y-3">
+      <div className="apple-card p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-5 relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -279,39 +282,43 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredMembers.map((member) => {
+          {filteredMembers.map((member, idx) => {
             const group = member.groupId ? serviceGroups.find(g => g.id === member.groupId) : undefined;
             const isPresent = checkedInIds.has(member.id);
             const isConfirming = confirmToggleId === member.id;
             const isToggling = togglingId === member.id;
 
             return (
-              <div
+              <motion.div
                 key={member.id}
-                className={`bg-white dark:bg-slate-900 border rounded-xl p-4 shadow-xs transition-all flex flex-col justify-between ${
-                  member.isActive
-                    ? 'border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-slate-700'
-                    : 'border-slate-200/80 dark:border-slate-800/70 bg-slate-50/70 dark:bg-slate-900/60 opacity-85'
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.22,
+                  delay: Math.min(idx * 0.02, 0.24),
+                  ease: APPLE_EASE,
+                }}
+                className={`apple-card apple-card-interactive p-4 flex flex-col justify-between ${
+                  member.isActive ? '' : 'opacity-80'
                 }`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-10 h-10 rounded-full font-bold text-xs flex items-center justify-center shrink-0 ${
-                          member.isActive
-                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => onOpenMemberProfile(member)}
+                        className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                       >
-                        {member.fullName
-                          .split(' ')
-                          .filter(Boolean)
-                          .map(n => n[0])
-                          .join('')
-                          .substring(0, 2)
-                          .toUpperCase()}
-                      </div>
+                        <MemberAvatar
+                          fullName={member.fullName}
+                          avatarSeed={member.avatarSeed}
+                          churchId={member.churchId}
+                          memberId={member.id}
+                          isActive={member.isActive}
+                          size="md"
+                        />
+                      </button>
                       <div className="min-w-0">
                         <h3
                           onClick={() => onOpenMemberProfile(member)}
@@ -474,7 +481,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
                     )
                   )}
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useChurch } from '../context/ChurchContext';
 import { formatTime12h } from '../data/seedData';
 import {
@@ -11,6 +12,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { ChurchMember } from '../types/church';
+import { MemberAvatar } from './MemberAvatar';
+import { APPLE_EASE } from './MotionPrimitives';
 
 interface KioskModeProps {
   onExitKiosk: () => void;
@@ -171,10 +174,28 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
 
       {/* Center */}
       <div className="relative z-10 max-w-2xl mx-auto w-full px-6 py-8 flex-1 flex flex-col justify-center">
+        <AnimatePresence mode="wait">
         {successWelcome ? (
-          <div className="bg-slate-900/95 border border-blue-500/40 rounded-2xl p-8 text-center shadow-2xl backdrop-blur-md">
-            <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="w-8 h-8" />
+          <motion.div
+            key="kiosk-welcome"
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.98, y: -8 }}
+            transition={{ duration: 0.28, ease: APPLE_EASE }}
+            className="bg-slate-900/95 border border-blue-500/40 rounded-3xl p-8 text-center shadow-2xl backdrop-blur-xl"
+          >
+            <div className="flex justify-center mb-4 relative">
+              <MemberAvatar
+                fullName={successWelcome.member.fullName}
+                avatarSeed={successWelcome.member.avatarSeed}
+                churchId={successWelcome.member.churchId}
+                memberId={successWelcome.member.id}
+                size="2xl"
+                className="ring-2 ring-emerald-400/70"
+              />
+              <span className="absolute -bottom-1 right-[calc(50%-2.75rem)] w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-md ring-2 ring-slate-900">
+                <CheckCircle2 className="w-4 h-4" />
+              </span>
             </div>
 
             <div className="text-xs uppercase tracking-widest text-blue-400 font-bold">
@@ -211,9 +232,16 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
                 style={{ width: `${(countdown / 5) * 100}%` }}
               />
             </div>
-          </div>
+          </motion.div>
         ) : (
-          <div className="space-y-6">
+          <motion.div
+            key="kiosk-search"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: APPLE_EASE }}
+            className="space-y-6"
+          >
             <div className="text-center space-y-2">
               <div className="inline-flex items-center gap-1.5 text-blue-300 text-xs font-semibold">
                 <Heart className="w-3.5 h-3.5 fill-blue-400 text-blue-400" />
@@ -274,13 +302,14 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
                         }`}
                       >
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-white/10 group-hover:bg-blue-600 font-bold text-sm flex items-center justify-center transition-colors">
-                            {member.fullName
-                              .split(' ')
-                              .map(n => n[0])
-                              .join('')
-                              .substring(0, 2)}
-                          </div>
+                          <MemberAvatar
+                            fullName={member.fullName}
+                            avatarSeed={member.avatarSeed}
+                            churchId={member.churchId}
+                            memberId={member.id}
+                            size="md"
+                            className="ring-white/15"
+                          />
                           <div>
                             <div className="font-bold text-white text-base">
                               {member.fullName}
@@ -331,8 +360,9 @@ export const KioskMode: React.FC<KioskModeProps> = ({ onExitKiosk }) => {
                 </div>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
 
       <div className="relative z-10 p-4 border-t border-white/10 text-center text-xs text-slate-400">
