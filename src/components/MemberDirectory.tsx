@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import { motion } from 'motion/react';
 import { useChurch } from '../context/ChurchContext';
 import {
   Search,
@@ -12,12 +11,11 @@ import {
   UserX,
   UserCheck,
   AlertCircle,
-  Loader2,
   RefreshCw,
 } from 'lucide-react';
 import { ChurchMember } from '../types/church';
 import { MemberAvatar } from './MemberAvatar';
-import { APPLE_EASE } from './MotionPrimitives';
+import { SpotlightCard, SkeletonGrid, EmptyStateIllustration } from './SoftMotion';
 
 interface MemberDirectoryProps {
   onOpenAddMember: () => void;
@@ -188,14 +186,14 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
       {/* Filter and Search Bar */}
       <div className="apple-card p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <div className="sm:col-span-5 relative">
+          <div className="sm:col-span-4 relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search name, code, WhatsApp, phone, email, or address..."
+              placeholder="Search name, code, WhatsApp, phone, email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4f5bd5]/40 transition-shadow"
             />
           </div>
 
@@ -203,7 +201,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             <select
               value={selectedGroup}
               onChange={(e) => setSelectedGroup(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4f5bd5]/40"
             >
               <option value="all">All Service Groups</option>
               <option value="unassigned">General Congregation (Unassigned)</option>
@@ -219,7 +217,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4f5bd5]/40"
             >
               <option value="all">All Roles</option>
               <option value="Leader">Leader</option>
@@ -230,16 +228,37 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             </select>
           </div>
 
-          <div className="sm:col-span-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          <div className="sm:col-span-3 flex items-center">
+            <div
+              role="group"
+              aria-label="Filter by membership status"
+              className="relative grid grid-cols-3 w-full p-0.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 text-xs"
             >
-              <option value="all">All Statuses</option>
-              <option value="active">Active Only</option>
-              <option value="inactive">Inactive Only</option>
-            </select>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-[10px] bg-white dark:bg-slate-900 shadow-xs"
+                style={{
+                  transform: `translateX(${
+                    statusFilter === 'all' ? 0 : statusFilter === 'active' ? 100 : 200
+                  }%)`,
+                  transition: 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              />
+              {(['all', 'active', 'inactive'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`relative z-10 py-1.5 px-2 rounded-[10px] font-semibold capitalize transition-colors ${
+                    statusFilter === st
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -253,13 +272,10 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
 
       {/* Loading / Empty / Members Grid */}
       {isMembersLoading && members.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500 dark:text-slate-400 flex flex-col items-center gap-2">
-          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-          <span>Loading church member directory...</span>
-        </div>
+        <SkeletonGrid count={6} />
       ) : filteredMembers.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center space-y-2">
-          <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+        <div className="soft-card p-10 text-center space-y-2.5">
+          <EmptyStateIllustration variant="people" className="w-28 h-24" />
           <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
             {members.length === 0 ? 'No church members registered yet' : 'No matching members found'}
           </h3>
@@ -273,7 +289,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
           {members.length === 0 && canModifyMembers && (
             <button
               onClick={onOpenAddMember}
-              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#4f5bd5] hover:bg-[#424dc2] rounded-xl transition-colors"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Add First Member</span>
@@ -289,16 +305,10 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
             const isToggling = togglingId === member.id;
 
             return (
-              <motion.div
+              <SpotlightCard
                 key={member.id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.22,
-                  delay: Math.min(idx * 0.02, 0.24),
-                  ease: APPLE_EASE,
-                }}
-                className={`apple-card apple-card-interactive p-4 flex flex-col justify-between ${
+                style={{ '--stagger-idx': Math.min(idx, 12) } as React.CSSProperties}
+                className={`stagger-item p-4 flex flex-col justify-between ${
                   member.isActive ? '' : 'opacity-80'
                 }`}
               >
@@ -481,7 +491,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
                     )
                   )}
                 </div>
-              </motion.div>
+              </SpotlightCard>
             );
           })}
         </div>

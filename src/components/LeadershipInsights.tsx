@@ -9,6 +9,7 @@ import {
   AlertCircle,
   RefreshCw,
 } from 'lucide-react';
+import { SpotlightCard, ProgressRing, useCountUp } from './SoftMotion';
 
 interface LeadershipInsightsProps {
   onOpenReportModal: () => void;
@@ -41,6 +42,11 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
 
   const onTimeOrEarlyCount = earlyRecords.length + onTimeRecords.length;
   const punctualityRate = totalPresent > 0 ? Math.round((onTimeOrEarlyCount / totalPresent) * 100) : 0;
+
+  const animatedPresent = useCountUp(totalPresent);
+  const animatedPunctuality = useCountUp(punctualityRate);
+  const animatedEarly = useCountUp(earlyRecords.length);
+  const animatedLate = useCountUp(mildLateRecords.length + severeLateRecords.length);
 
   const arrivalWaves = useMemo(() => {
     const [startH, startM] = currentSession.startTime.split(':').map(Number);
@@ -128,7 +134,7 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+      <div className="soft-card p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -166,58 +172,79 @@ export const LeadershipInsights: React.FC<LeadershipInsightsProps> = ({
 
       {/* KPI Overview Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 0 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Sanctuary Turnout
           </div>
           <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-            {totalPresent}{' '}
+            {animatedPresent}{' '}
             <span className="text-sm text-slate-400 font-sans font-normal">/ {totalRostered}</span>
           </div>
-          <div className="text-xs text-emerald-700 dark:text-emerald-400 font-medium mt-1">
+          <div className="text-xs text-[#2f8567] dark:text-emerald-400 font-medium mt-1">
             {attendanceRate}% roster attendance
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Duty Punctuality Rate
+        <SpotlightCard
+          style={{ '--stagger-idx': 1 } as React.CSSProperties}
+          className="stagger-item p-4 flex items-center justify-between gap-2"
+        >
+          <div>
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Duty Punctuality Rate
+            </div>
+            <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-[#4f5bd5] dark:text-indigo-400 mt-1 tabular-nums">
+              {animatedPunctuality}%
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {onTimeOrEarlyCount} on-time or early
+            </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-blue-700 dark:text-blue-400 mt-1 tabular-nums">
-            {punctualityRate}%
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {onTimeOrEarlyCount} on-time or early arrivers
-          </div>
-        </div>
+          <ProgressRing
+            value={punctualityRate}
+            size={50}
+            strokeWidth={5}
+            colorClass="text-[#4f5bd5] dark:text-indigo-400"
+            label={`${punctualityRate}%`}
+          />
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 2 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Early Sanctuary Arrivals
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
-            {earlyRecords.length}
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-[#2f8567] dark:text-emerald-400 mt-1 tabular-nums">
+            {animatedEarly}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             &gt;10 min prior to duty buffer
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 3 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Late Arrivals
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-amber-700 dark:text-amber-400 mt-1 tabular-nums">
-            {mildLateRecords.length + severeLateRecords.length}
+          <div className="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-[#b46d25] dark:text-amber-400 mt-1 tabular-nums">
+            {animatedLate}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {severeLateRecords.length} more than 15m after start
           </div>
-        </div>
+        </SpotlightCard>
       </div>
 
       {/* Arrival Wave Distribution Chart */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+      <div className="soft-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">

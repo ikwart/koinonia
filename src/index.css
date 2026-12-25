@@ -6,14 +6,59 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --apple-canvas: #f5f5f7;
-    --apple-surface: rgba(255, 255, 255, 0.92);
-    --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* Soft Alabaster & Layered Surface Tokens */
+    --soft-canvas: #f8fafc;
+    --soft-canvas-warm: #fbfbf9;
+    --soft-surface: #ffffff;
+    --soft-surface-subtle: #f3f5f8;
+    --soft-border: rgba(15, 23, 42, 0.07);
+    --soft-border-strong: rgba(15, 23, 42, 0.12);
+    --soft-ink: #1e293b;
+    --soft-ink-muted: #64748b;
+
+    /* Calm Restful Accents */
+    --accent-indigo: #4f5bd5;
+    --accent-indigo-soft: #eef2ff;
+    --accent-sage: #2f8567;
+    --accent-sage-soft: #ecfdf5;
+    --accent-rose: #c2556b;
+    --accent-rose-soft: #fff1f2;
+    --accent-amber: #b46d25;
+    --accent-amber-soft: #fffbeb;
+
+    /* Silky Physics Curves */
+    --ease-silky: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+
+    /* Diffused Ambient Shadows */
+    --shadow-soft-sm: 0 2px 10px rgba(15, 23, 42, 0.03), 0 1px 2px rgba(15, 23, 42, 0.025);
+    --shadow-soft-md: 0 8px 30px rgba(15, 23, 42, 0.045), 0 1px 3px rgba(15, 23, 42, 0.03);
+    --shadow-soft-lg: 0 18px 50px -12px rgba(15, 23, 42, 0.09), 0 4px 12px rgba(15, 23, 42, 0.03);
   }
 
   .dark {
-    --apple-canvas: #0b0d12;
-    --apple-surface: rgba(20, 24, 33, 0.9);
+    --soft-canvas: #0f131a;
+    --soft-canvas-warm: #121720;
+    --soft-surface: #171d27;
+    --soft-surface-subtle: #1e2633;
+    --soft-border: rgba(255, 255, 255, 0.075);
+    --soft-border-strong: rgba(255, 255, 255, 0.13);
+    --soft-ink: #e8edf4;
+    --soft-ink-muted: #94a3b8;
+
+    --accent-indigo: #7c89f5;
+    --accent-indigo-soft: rgba(99, 102, 241, 0.14);
+    --accent-sage: #5ec29d;
+    --accent-sage-soft: rgba(52, 211, 153, 0.13);
+    --accent-rose: #f08fa1;
+    --accent-rose-soft: rgba(244, 63, 94, 0.13);
+    --accent-amber: #e6a861;
+    --accent-amber-soft: rgba(245, 158, 11, 0.13);
+
+    --shadow-soft-sm: 0 2px 10px rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.16);
+    --shadow-soft-md: 0 10px 30px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.2);
+    --shadow-soft-lg: 0 24px 60px -14px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.25);
   }
 
   html {
@@ -23,10 +68,11 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: var(--apple-canvas);
+    background-color: var(--soft-canvas);
+    color: var(--soft-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    transition: background-color 220ms var(--apple-ease), color 220ms var(--apple-ease);
+    transition: background-color 260ms var(--ease-silky), color 260ms var(--ease-silky);
   }
 
   button,
@@ -34,11 +80,20 @@
   select,
   input,
   textarea {
-    transition-timing-function: var(--apple-ease);
+    transition-timing-function: var(--ease-silky);
   }
 
   button:not(:disabled):active {
-    transform: scale(0.985);
+    transform: scale(0.98);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(79, 91, 213, 0.45);
+    outline-offset: 2px;
   }
 }
 
@@ -55,26 +110,558 @@
   display: none;
 }
 
-.apple-card {
-  background-color: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(15, 23, 42, 0.065);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 24px -12px rgba(15, 23, 42, 0.06);
-  transition: transform 200ms var(--apple-ease), box-shadow 200ms var(--apple-ease), border-color 200ms var(--apple-ease);
+/* Soft Elevated Surface Card */
+.apple-card,
+.soft-card {
+  background-color: var(--soft-surface);
+  border: 1px solid var(--soft-border);
+  box-shadow: var(--shadow-soft-md);
+  border-radius: 1.125rem;
+  transition:
+    transform 260ms var(--ease-silky),
+    box-shadow 260ms var(--ease-silky),
+    border-color 260ms var(--ease-silky),
+    background-color 260ms var(--ease-silky);
 }
 
-.dark .apple-card {
-  background-color: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 12px 32px -16px rgba(0, 0, 0, 0.45);
+.apple-card-interactive:hover,
+.soft-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-soft-lg);
+  border-color: var(--soft-border-strong);
 }
 
-.apple-card-interactive:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05), 0 14px 32px -14px rgba(15, 23, 42, 0.1);
+/* Cursor-Tracking Spotlight Card */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--soft-surface);
+  border: 1px solid var(--soft-border);
+  box-shadow: var(--shadow-soft-md);
+  border-radius: 1.125rem;
+  transition:
+    transform 280ms var(--ease-silky),
+    box-shadow 280ms var(--ease-silky),
+    border-color 280ms var(--ease-silky);
 }
 
-.dark .apple-card-interactive:hover {
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), 0 16px 36px -14px rgba(0, 0, 0, 0.55);
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(79, 91, 213, 0.085),
+    transparent 65%
+  );
+  transition: opacity 280ms var(--ease-silky);
+}
+
+.dark .spotlight-card::before {
+  background: radial-gradient(
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(124, 137, 245, 0.14),
+    transparent 65%
+  );
+}
+
+.spotlight-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-soft-lg);
+  border-color: rgba(79, 91, 213, 0.22);
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Section Cross-Fade & Subtle Float */
+@keyframes softPageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-soft-enter {
+  animation: softPageEnter 380ms var(--ease-silky) both;
+}
+
+/* Choreographed Staggered Card Entrance */
+@keyframes softStaggerUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.stagger-item {
+  animation: softStaggerUp 420ms var(--ease-silky) both;
+  animation-delay: calc(var(--stagger-idx, 0) * 45ms);
+}
+
+/* Gentle Ambient Orbs & Drift */
+@keyframes orbFloatA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -16px, 0) scale(1.06);
+  }
+}
+
+@keyframes orbFloatB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-22px, 14px, 0) scale(1.04);
+  }
+}
+
+@keyframes softFloatGentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-orb-a {
+  animation: orbFloatA 16s ease-in-out infinite;
+}
+
+.animate-orb-b {
+  animation: orbFloatB 20s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: softFloatGentle 5.5s ease-in-out infinite;
+}
+
+/* Ambient Sparkle Particles for Celebrations Banner */
+@keyframes sparkleDrift {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translateY(0) rotate(0deg) scale(0.9);
+  }
+  50% {
+    opacity: 0.78;
+    transform: translateY(-10px) rotate(18deg) scale(1.1);
+  }
+}
+
+.animate-sparkle {
+  animation: sparkleDrift var(--sparkle-dur, 4.5s) ease-in-out infinite;
+  animation-delay: var(--sparkle-delay, 0s);
+}
+
+/* One-Click Wish Burst Particle Animation */
+@keyframes wishBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(
+        calc(-50% + var(--burst-x, 0px)),
+        calc(-50% + var(--burst-y, -42px))
+      )
+      scale(1.1) rotate(var(--burst-rot, 15deg));
+  }
+}
+
+.animate-wish-burst {
+  animation: wishBurst 780ms var(--ease-silky) forwards;
+}
+
+/* SVG Stroke Draw Checkmark */
+@keyframes drawCheckmark {
+  0% {
+    stroke-dashoffset: 28;
+    opacity: 0.2;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.animate-check-draw {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 0;
+  animation: drawCheckmark 360ms var(--ease-silky) both;
+}
+
+/* Soft Slide-Over Profile Drawer */
+@keyframes drawerFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0.7;
+    transform: translateX(32px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-drawer-backdrop {
+  animation: drawerFadeIn 220ms var(--ease-silky) both;
+}
+
+.animate-drawer-panel {
+  animation: drawerSlideIn 340ms var(--ease-silky) both;
+}
+
+.animate-modal-pop {
+  animation: modalPopIn 280ms var(--ease-silky) both;
+}
+
+/* Shimmering Skeleton Loader */
+@keyframes softShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(148, 163, 184, 0.14);
+}
+
+.dark .skeleton-shimmer {
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  animation: softShimmer 1.45s ease-in-out infinite;
+}
+
+.dark .skeleton-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.08),
+    transparent
+  );
+}
+
+/* Scroll Reveal */
+.reveal-section {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 520ms var(--ease-silky), transform 520ms var(--ease-silky);
+}
+
+.reveal-section.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Toast Notification */
+@keyframes toastSlideUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toastSlideUp 320ms var(--ease-spring) both;
+}
+
+/* Floating Label Input */
+.floating-field {
+  position: relative;
+}
+
+.floating-field input:focus ~ .floating-label,
+.floating-field input:not(:placeholder-shown) ~ .floating-label,
+.floating-field textarea:focus ~ .floating-label,
+.floating-field textarea:not(:placeholder-shown) ~ .floating-label {
+  transform: translateY(-1.28rem) scale(0.84);
+  color: var(--accent-indigo);
+}
+
+.floating-label {
+  position: absolute;
+  left: 0.875rem;
+  top: 0.82rem;
+  font-size: 0.8125rem;
+  line-height: 1;
+  color: var(--soft-ink-muted);
+  pointer-events: none;
+  transform-origin: left top;
+  background: var(--soft-surface);
+  padding: 0 0.28rem;
+  border-radius: 4px;
+  transition: transform 220ms var(--ease-silky), color 220ms var(--ease-silky);
+}
+
+/* ===========================================================
+   Bespoke Group & Department SVG Micro-Scene Animations
+   (Pure CSS transform, opacity, stroke-dashoffset)
+   =========================================================== */
+
+/* Fanning overlapping member avatar stack */
+.grp-avatar-stack .grp-avatar-item {
+  transition: transform 320ms var(--ease-spring), box-shadow 260ms var(--ease-silky);
+  transform: translateX(0);
+}
+.grp-card:hover .grp-avatar-stack .grp-avatar-item,
+.grp-avatar-stack:hover .grp-avatar-item {
+  transform: translateX(calc(var(--stack-i, 0) * 6px));
+}
+
+/* 1. Choir / Music / Worship — Equalizer & floating notes */
+@keyframes grpEqBreathe {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(0.72); }
+}
+@keyframes grpEqDance {
+  0%, 100% { transform: scaleY(0.28); }
+  25% { transform: scaleY(0.95); }
+  50% { transform: scaleY(0.52); }
+  75% { transform: scaleY(1.0); }
+}
+@keyframes grpNoteFloat {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.85) rotate(-6deg); }
+  25% { opacity: 0.92; }
+  80% { opacity: 0.7; }
+  100% { opacity: 0; transform: translate3d(var(--nx, 8px), -26px, 0) scale(1.05) rotate(8deg); }
+}
+.grp-eq-bar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: grpEqBreathe 2.8s ease-in-out infinite;
+  animation-delay: var(--eq-delay, 0s);
+}
+.grp-card:hover .grp-eq-bar,
+.grp-scene-active .grp-eq-bar {
+  animation: grpEqDance var(--eq-dur, 0.95s) ease-in-out infinite;
+  animation-delay: var(--eq-delay, 0s);
+}
+.grp-note {
+  opacity: 0.35;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 320ms var(--ease-silky), transform 420ms var(--ease-silky);
+}
+.grp-card:hover .grp-note,
+.grp-scene-active .grp-note {
+  animation: grpNoteFloat 2.4s var(--ease-silky) infinite;
+  animation-delay: var(--n-delay, 0s);
+}
+
+/* 2. Media / Tech / Production — Aperture & live signal ripple */
+@keyframes grpLiveRipple {
+  0% { opacity: 0.65; transform: scale(0.72); }
+  100% { opacity: 0; transform: scale(1.48); }
+}
+@keyframes grpWavePulse {
+  0%, 100% { transform: scaleY(0.55); opacity: 0.65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+.grp-aperture {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 750ms var(--ease-silky);
+}
+.grp-card:hover .grp-aperture,
+.grp-scene-active .grp-aperture {
+  transform: rotate(60deg) scale(1.05);
+}
+.grp-signal-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0.25;
+  transition: opacity 300ms var(--ease-silky);
+}
+.grp-card:hover .grp-signal-ring,
+.grp-scene-active .grp-signal-ring {
+  animation: grpLiveRipple 1.9s var(--ease-silky) infinite;
+  animation-delay: var(--r-delay, 0s);
+}
+.grp-wave-bar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: grpWavePulse 2.4s ease-in-out infinite;
+  animation-delay: var(--w-delay, 0s);
+}
+.grp-card:hover .grp-wave-bar,
+.grp-scene-active .grp-wave-bar {
+  animation-duration: 0.85s;
+}
+
+/* 3. Logistics / Protocol / Ushering — Route draw & gliding marker */
+@keyframes grpRouteFlow {
+  0% { stroke-dashoffset: 180; }
+  100% { stroke-dashoffset: 0; }
+}
+@keyframes grpMarkerPulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+.grp-route-line {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 60;
+  transition: stroke-dashoffset 680ms var(--ease-silky), opacity 300ms var(--ease-silky);
+}
+.grp-card:hover .grp-route-line,
+.grp-scene-active .grp-route-line {
+  stroke-dashoffset: 0;
+  animation: grpRouteFlow 1.8s var(--ease-silky) forwards;
+}
+.grp-route-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 360ms var(--ease-spring), opacity 300ms var(--ease-silky);
+}
+.grp-card:hover .grp-route-node,
+.grp-scene-active .grp-route-node {
+  animation: grpMarkerPulse 1.4s ease-in-out infinite;
+  animation-delay: var(--nd-delay, 0s);
+}
+.grp-route-mover {
+  transition: transform 1.1s var(--ease-silky);
+  transform: translate(0px, 0px);
+}
+.grp-card:hover .grp-route-mover,
+.grp-scene-active .grp-route-mover {
+  transform: translate(118px, -28px);
+}
+
+/* 4. Hospitality / Welfare / Care — Steam waves & warm pulse */
+@keyframes grpSteamRise {
+  0% { opacity: 0; transform: translateY(8px); }
+  35% { opacity: 0.8; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+@keyframes grpEmblemWarm {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+.grp-steam {
+  opacity: 0.35;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+.grp-card:hover .grp-steam,
+.grp-scene-active .grp-steam {
+  animation: grpSteamRise 2.2s ease-in-out infinite;
+  animation-delay: var(--st-delay, 0s);
+}
+.grp-warm-emblem {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 380ms var(--ease-spring);
+}
+.grp-card:hover .grp-warm-emblem,
+.grp-scene-active .grp-warm-emblem {
+  animation: grpEmblemWarm 1.8s ease-in-out infinite;
+}
+
+/* 5. Youth / Education / Prayer — Orbiting stars & gentle rays */
+@keyframes grpOrbitSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes grpLanternGlow {
+  0%, 100% { opacity: 0.32; transform: scale(0.95); }
+  50% { opacity: 0.72; transform: scale(1.08); }
+}
+.grp-orbit-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: grpOrbitSpin 26s linear infinite;
+}
+.grp-card:hover .grp-orbit-ring,
+.grp-scene-active .grp-orbit-ring {
+  animation-duration: 9s;
+}
+.grp-lantern-ray {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 320ms var(--ease-silky), transform 420ms var(--ease-silky);
+}
+.grp-card:hover .grp-lantern-ray,
+.grp-scene-active .grp-lantern-ray {
+  animation: grpLanternGlow 1.9s ease-in-out infinite;
+}
+
+/* 6. Custom Fallback Constellation — Node orbit & edge link-up */
+.grp-const-edge {
+  stroke-dasharray: 80;
+  stroke-dashoffset: 38;
+  opacity: 0.45;
+  transition: stroke-dashoffset 600ms var(--ease-silky), opacity 380ms var(--ease-silky);
+}
+.grp-card:hover .grp-const-edge,
+.grp-scene-active .grp-const-edge {
+  stroke-dashoffset: 0;
+  opacity: 0.95;
+}
+.grp-const-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 520ms var(--ease-spring);
+}
+.grp-card:hover .grp-const-node,
+.grp-scene-active .grp-const-node {
+  transform: translate(var(--cx, 0px), var(--cy, -4px)) scale(1.16);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -82,8 +669,25 @@
     scroll-behavior: auto;
   }
 
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .reveal-section {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
   button:not(:disabled):active,
-  .apple-card-interactive:hover {
-    transform: none;
+  .apple-card-interactive:hover,
+  .soft-card-interactive:hover,
+  .spotlight-card:hover,
+  .grp-card:hover .grp-avatar-stack .grp-avatar-item,
+  .grp-avatar-stack:hover .grp-avatar-item {
+    transform: none !important;
   }
 }

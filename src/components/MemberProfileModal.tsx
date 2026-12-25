@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { ChurchMember, ServiceGroup } from '../types/church';
 import { MemberAvatar } from './MemberAvatar';
-import { AppleModal } from './MotionPrimitives';
+import { SlideOverDrawer } from './SoftMotion';
 import { MEMBER_PHOTO_ACCEPT, processMemberPhotoFile } from '../lib/imageUpload';
 
 interface MemberProfileModalProps {
@@ -233,11 +233,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   };
 
   if (!member) {
-    return (
-      <AppleModal isOpen={false} onClose={onClose} maxWidthClass="max-w-xl">
-        <div />
-      </AppleModal>
-    );
+    return null;
   }
 
   const handleGroupSelectChange = (val: string) => {
@@ -592,7 +588,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   const displayedAvatarSeed = avatarDraft !== undefined ? avatarDraft : member.avatarSeed;
 
   return (
-    <AppleModal
+    <SlideOverDrawer
       isOpen={Boolean(member)}
       onClose={onClose}
       maxWidthClass="max-w-xl"
@@ -1755,6 +1751,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           </button>
         </div>
       </div>
-    </AppleModal>
+    </SlideOverDrawer>
   );
 };

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import { useChurch } from '../context/ChurchContext';
 import { formatTime12h } from '../data/seedData';
 import {
@@ -16,7 +15,13 @@ import {
 } from 'lucide-react';
 import { ChurchMember, PunctualityStatus } from '../types/church';
 import { MemberAvatar } from './MemberAvatar';
-import { AppleModal, APPLE_EASE } from './MotionPrimitives';
+import { AppleModal } from './MotionPrimitives';
+import {
+  useCountUp,
+  SpotlightCard,
+  ProgressRing,
+  EmptyStateIllustration,
+} from './SoftMotion';
 
 interface CheckInStationProps {
   onOpenAddMember: () => void;
@@ -147,6 +152,23 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
       percentage: total > 0 ? Math.round((checked / total) * 100) : 0,
     };
   }, [filteredMembers, checkedInMap]);
+
+  const overviewStats = useMemo(() => {
+    const totalActive = members.filter(m => m.isActive).length;
+    const presentToday = todayRecords.length;
+    const remaining = Math.max(totalActive - presentToday, 0);
+    const onTimeCount = todayRecords.filter(
+      r => r.punctualityStatus === 'early' || r.punctualityStatus === 'on-time'
+    ).length;
+    const punctualityPct = presentToday > 0 ? Math.round((onTimeCount / presentToday) * 100) : 100;
+    const attendancePct = totalActive > 0 ? Math.round((presentToday / totalActive) * 100) : 0;
+    return { totalActive, presentToday, remaining, punctualityPct, attendancePct, onTimeCount };
+  }, [members, todayRecords]);
+
+  const animatedRoster = useCountUp(overviewStats.totalActive);
+  const animatedPresent = useCountUp(overviewStats.presentToday);
+  const animatedRemaining = useCountUp(overviewStats.remaining);
+  const animatedPunctuality = useCountUp(overviewStats.punctualityPct);
 
   const handleQuickCheckIn = async (member: ChurchMember) => {
     if (checkingInMemberId) return;
@@ -371,38 +393,110 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
         )}
 
         {/* Feedback Alert */}
-        <AnimatePresence>
-          {feedbackMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: APPLE_EASE }}
-              className={`mt-4 p-3 rounded-xl text-xs font-medium flex items-center justify-between ${
-                feedbackMessage.type === 'success'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
-                  : feedbackMessage.type === 'error'
-                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
-                  : 'bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 border border-blue-200 dark:border-blue-800'
-              }`}
+        {feedbackMessage && (
+          <div
+            className={`mt-4 p-3 rounded-xl text-xs font-medium flex items-center justify-between animate-soft-enter ${
+              feedbackMessage.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
+                : feedbackMessage.type === 'error'
+                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
+                : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {feedbackMessage.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{feedbackMessage.text}</span>
+            </div>
+            <button
+              onClick={() => setFeedbackMessage(null)}
+              className="hover:underline text-xs"
             >
-              <div className="flex items-center gap-2">
-                {feedbackMessage.type === 'error' ? (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                )}
-                <span>{feedbackMessage.text}</span>
-              </div>
-              <button
-                onClick={() => setFeedbackMessage(null)}
-                className="hover:underline text-xs"
-              >
-                Dismiss
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Animated Overview KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <SpotlightCard
+          style={{ '--stagger-idx': 0 } as React.CSSProperties}
+          className="stagger-item p-4 flex flex-col justify-between"
+        >
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Active Roster
+          </span>
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              {animatedRoster}
+            </span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              {serviceGroups.length} groups
+            </span>
+          </div>
+        </SpotlightCard>
+
+        <SpotlightCard
+          style={{ '--stagger-idx': 1 } as React.CSSProperties}
+          className="stagger-item p-4 flex flex-col justify-between"
+        >
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Present Today
+          </span>
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-2xl sm:text-3xl font-bold tracking-tight text-[#2f8567] dark:text-emerald-400 tabular-nums">
+              {animatedPresent}
+            </span>
+            <span className="text-[11px] font-semibold text-[#2f8567] dark:text-emerald-400 tabular-nums">
+              {overviewStats.attendancePct}% turnout
+            </span>
+          </div>
+        </SpotlightCard>
+
+        <SpotlightCard
+          style={{ '--stagger-idx': 2 } as React.CSSProperties}
+          className="stagger-item p-4 flex flex-col justify-between"
+        >
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Remaining
+          </span>
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+              {animatedRemaining}
+            </span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              awaiting arrival
+            </span>
+          </div>
+        </SpotlightCard>
+
+        <SpotlightCard
+          style={{ '--stagger-idx': 3 } as React.CSSProperties}
+          className="stagger-item p-4 flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+              Punctuality Rate
+            </span>
+            <span className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-[#4f5bd5] dark:text-indigo-400 tabular-nums block">
+              {animatedPunctuality}%
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {overviewStats.onTimeCount} on time
+            </span>
+          </div>
+          <ProgressRing
+            value={overviewStats.punctualityPct}
+            size={54}
+            strokeWidth={5}
+            colorClass="text-[#4f5bd5] dark:text-indigo-400"
+            label={`${overviewStats.punctualityPct}%`}
+          />
+        </SpotlightCard>
       </div>
 
       {/* Main Two-Column Layout */}
@@ -488,8 +582,8 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
           {/* Members List Cards */}
           <div className="space-y-2">
             {filteredMembers.length === 0 ? (
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center">
-                <Search className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+              <div className="soft-card p-8 text-center">
+                <EmptyStateIllustration variant="people" className="w-24 h-20 mb-2" />
                 <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                   No church members found
                 </h3>
@@ -499,24 +593,25 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                 {(isChurchAdmin || isSuperAdmin) && (
                   <button
                     onClick={onOpenAddMember}
-                    className="mt-4 px-3.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 rounded-lg hover:bg-blue-100 transition-colors"
+                    className="mt-4 px-3.5 py-1.5 text-xs font-semibold text-[#4f5bd5] dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 rounded-lg hover:bg-indigo-100 transition-colors"
                   >
                     Register New Member
                   </button>
                 )}
               </div>
             ) : (
-              filteredMembers.map((member) => {
+              filteredMembers.map((member, idx) => {
                 const record = checkedInMap.get(member.id);
                 const isChecked = !!record;
                 const group = serviceGroups.find(g => g.id === member.groupId);
 
                 return (
-                  <div
+                  <SpotlightCard
                     key={member.id}
-                    className={`apple-card apple-card-interactive p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    style={{ '--stagger-idx': Math.min(idx, 10) } as React.CSSProperties}
+                    className={`stagger-item p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                       isChecked
-                        ? '!bg-blue-50/40 dark:!bg-blue-950/20 !border-blue-200/80 dark:!border-blue-900/60'
+                        ? '!bg-indigo-50/45 dark:!bg-indigo-950/25 !border-indigo-200/80 dark:!border-indigo-900/60'
                         : ''
                     }`}
                   >
@@ -620,7 +715,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
                         </div>
                       )}
                     </div>
-                  </div>
+                  </SpotlightCard>
                 );
               })
             )}

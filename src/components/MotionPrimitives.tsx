@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 
 export const APPLE_SPRING = {
   type: 'spring' as const,
@@ -49,36 +48,27 @@ export const AppleModal: React.FC<AppleModalProps> = ({
     };
   }, [isOpen, onClose, disableBackdropClose]);
 
+  if (!isOpen) return null;
+
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          aria-label={ariaLabel}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: APPLE_EASE }}
-          onClick={(e) => {
-            if (!disableBackdropClose && e.target === e.currentTarget) {
-              onClose();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-md"
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 8 }}
-            transition={{ duration: 0.26, ease: APPLE_EASE }}
-            className={`w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] rounded-[22px] shadow-[0_24px_64px_-16px_rgba(15,23,42,0.28)]`}
-          >
-            {children}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={ariaLabel}
+      onClick={(e) => {
+        if (!disableBackdropClose && e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 dark:bg-slate-950/60 animate-drawer-backdrop"
+      style={{ backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+    >
+      <div
+        className={`w-full ${maxWidthClass} max-h-[92vh] overflow-y-auto bg-white/95 dark:bg-[#171d27]/95 border border-slate-200/80 dark:border-white/10 rounded-[22px] shadow-[0_24px_64px_-16px_rgba(15,23,42,0.22)] animate-modal-pop`}
+      >
+        {children}
+      </div>
+    </div>
   );
 };
 
@@ -94,15 +84,8 @@ export const PageTransition: React.FC<PageTransitionProps> = ({
   children,
 }) => {
   return (
-    <motion.div
-      key={routeKey}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4 }}
-      transition={{ duration: 0.22, ease: APPLE_EASE }}
-      className={className}
-    >
+    <div key={routeKey} className={`animate-soft-enter ${className}`}>
       {children}
-    </motion.div>
+    </div>
   );
 };

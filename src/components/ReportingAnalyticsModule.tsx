@@ -9,6 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { AnalyticsPeriod, MemberAnalyticsSummary, ChurchMember } from '../types/church';
+import { SpotlightCard, ProgressRing, useCountUp, EmptyStateIllustration } from './SoftMotion';
 
 interface ReportingAnalyticsModuleProps {
   onOpenMemberProfile?: (member: ChurchMember) => void;
@@ -49,6 +50,11 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
     );
   }, [getAnalyticsForPeriod, selectedPeriod, customStart, customEnd, selectedGroupFilter]);
 
+  const animatedAvgTurnout = useCountUp(analytics.avgWeeklyAttendance);
+  const animatedPunctuality = useCountUp(analytics.overallPunctualityRate);
+  const animatedServicesCount = useCountUp(analytics.totalServicesInPeriod);
+  const animatedAtRisk = useCountUp(analytics.atRiskMembersCount);
+
   const filteredMemberSummaries = useMemo(() => {
     return analytics.memberSummaries.filter(m => {
       if (memberStatusFilter !== 'all' && m.status !== memberStatusFilter) return false;
@@ -70,7 +76,7 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
   return (
     <div className="space-y-6">
       {/* Header & Controls Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+      <div className="soft-card p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -161,19 +167,25 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
 
       {/* KPI Overview Strip */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 0 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Avg Weekly Turnout
           </div>
           <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-            {analytics.avgWeeklyAttendance}
+            {animatedAvgTurnout}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             across {analytics.totalServicesInPeriod} services
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 1 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Attendance Growth Rate
           </div>
@@ -181,8 +193,8 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
             <span
               className={`text-2xl font-bold font-mono tabular-nums ${
                 analytics.attendanceGrowthRatePct >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-400'
+                  ? 'text-[#2f8567] dark:text-emerald-400'
+                  : 'text-[#b46d25] dark:text-amber-400'
               }`}
             >
               {analytics.attendanceGrowthRatePct >= 0
@@ -191,43 +203,60 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
             </span>
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">compared to period start</div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Period Punctuality
+        <SpotlightCard
+          style={{ '--stagger-idx': 2 } as React.CSSProperties}
+          className="stagger-item p-4 flex items-center justify-between gap-2"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Period Punctuality
+            </div>
+            <div className="text-2xl font-bold font-mono text-[#4f5bd5] dark:text-indigo-400 mt-1 tabular-nums">
+              {animatedPunctuality}%
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">on time / early</div>
           </div>
-          <div className="text-2xl font-bold font-mono text-blue-700 dark:text-blue-400 mt-1 tabular-nums">
-            {analytics.overallPunctualityRate}%
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">arrived on time / early</div>
-        </div>
+          <ProgressRing
+            value={analytics.overallPunctualityRate}
+            size={44}
+            strokeWidth={4.5}
+            colorClass="text-[#4f5bd5] dark:text-indigo-400"
+          />
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 3 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Total Services Analyzed
           </div>
           <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-            {analytics.totalServicesInPeriod}
+            {animatedServicesCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5 truncate">
             {analytics.dateLabels[0]} - {analytics.dateLabels[analytics.dateLabels.length - 1]}
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+        <SpotlightCard
+          style={{ '--stagger-idx': 4 } as React.CSSProperties}
+          className="stagger-item p-4"
+        >
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Members Needing Care
           </div>
-          <div className="text-2xl font-bold font-mono text-rose-700 dark:text-rose-400 mt-1 tabular-nums">
-            {analytics.atRiskMembersCount}
+          <div className="text-2xl font-bold font-mono text-[#c2556b] dark:text-rose-400 mt-1 tabular-nums">
+            {animatedAtRisk}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">&lt;40% attendance rate</div>
-        </div>
+        </SpotlightCard>
       </div>
 
       {/* Visual Chart 1: Multi-Week Overall Attendance Trend */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+      <div className="soft-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -250,6 +279,14 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
           </div>
         </div>
 
+        {analytics.overallAttendanceTrend.length === 0 ? (
+          <div className="py-8 text-center">
+            <EmptyStateIllustration variant="chart" className="w-28 h-24" />
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+              Record service attendance to visualize multi-week turnout trends.
+            </p>
+          </div>
+        ) : (
         <div className="pt-4 pb-2 border-b border-slate-100 dark:border-slate-800">
           <div
             className="grid gap-2 sm:gap-4 items-end h-52"
@@ -268,7 +305,7 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
 
                   <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-t-md overflow-hidden flex flex-col justify-end h-40">
                     <div
-                      className="w-full bg-gradient-to-t from-blue-600 to-sky-500 hover:from-blue-700 hover:to-blue-500 transition-all rounded-t"
+                      className="w-full bg-gradient-to-t from-[#4f5bd5] to-indigo-400 hover:opacity-90 transition-all rounded-t"
                       style={{ height: `${heightPct}%` }}
                       title={`${item.present} present on ${item.date}`}
                     />
@@ -278,7 +315,7 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
                     <div className="text-[11px] font-mono font-semibold text-slate-800 dark:text-slate-200 truncate">
                       {item.date.substring(5)}
                     </div>
-                    <div className="text-[10px] text-blue-700 dark:text-blue-400 font-mono tabular-nums">
+                    <div className="text-[10px] text-[#4f5bd5] dark:text-indigo-400 font-mono tabular-nums">
                       {item.punctualityPct}% on-time
                     </div>
                   </div>
@@ -287,10 +324,11 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
             })}
           </div>
         </div>
+        )}
       </div>
 
       {/* Visual Section 2: Attendance & Punctuality by Service Group */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+      <div className="soft-card p-5 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Attendance &amp; Punctuality by Service Group

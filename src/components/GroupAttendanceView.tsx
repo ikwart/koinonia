@@ -5,6 +5,8 @@ import { Sliders } from 'lucide-react';
 import { ServiceGroup, ChurchMember } from '../types/church';
 import { MemberAvatar } from './MemberAvatar';
 import { AppleModal } from './MotionPrimitives';
+import { ProgressRing, EmptyStateIllustration } from './SoftMotion';
+import { getGroupVisualTheme, GroupSvgScene, GroupSceneKind, GROUP_THEME_PRESETS } from './GroupVisuals';
 
 interface GroupAttendanceViewProps {
   onOpenMemberProfile: (member: ChurchMember) => void;
@@ -177,25 +179,51 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
       </div>
 
       {/* Grid of Service Group Performance Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {groupMetrics.map((gm) => {
-          const isSelected = gm.group.id === activeGroupData?.group.id;
+      {groupMetrics.length === 0 ? (
+        <div className="soft-card p-10 text-center space-y-2.5">
+          <EmptyStateIllustration variant="groups" className="w-28 h-24" />
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            No service groups configured yet
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+            Create ministry teams in Manage Groups to track call times and departmental turnout.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {groupMetrics.map((gm, idx) => {
+            const isSelected = gm.group.id === activeGroupData?.group.id;
+            const validOverride =
+              gm.group.colorTheme && gm.group.colorTheme in GROUP_THEME_PRESETS
+                ? (gm.group.colorTheme as GroupSceneKind)
+                : gm.group.colorTheme === 'constellation'
+                ? 'constellation'
+                : 'auto';
+            const theme = getGroupVisualTheme(gm.group.name, gm.group.category, validOverride);
 
-          return (
-            <div
-              key={gm.group.id}
-              onClick={() => setSelectedGroupId(gm.group.id)}
-              className={`cursor-pointer rounded-xl p-4 transition-all border text-left flex flex-col justify-between ${
-                isSelected
-                  ? 'bg-gradient-to-br from-blue-600 to-indigo-700 text-white border-transparent shadow-md shadow-blue-600/15'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-slate-700 text-slate-900 dark:text-slate-100'
-              }`}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-bold text-sm tracking-tight leading-snug">
-                    {gm.group.name}
-                  </h3>
+            return (
+              <div
+                key={gm.group.id}
+                onClick={() => setSelectedGroupId(gm.group.id)}
+                style={
+                  {
+                    '--stagger-idx': Math.min(idx, 8),
+                    ...(isSelected
+                      ? {
+                          borderColor: theme.accent,
+                          boxShadow: `0 12px 32px -12px ${theme.accent}45`,
+                        }
+                      : {}),
+                  } as React.CSSProperties
+                }
+                className={`grp-card stagger-item cursor-pointer rounded-[20px] overflow-hidden transition-all duration-300 border text-left flex flex-col justify-between hover:-translate-y-0.5 bg-white dark:bg-[#171d27] ${
+                  isSelected
+                    ? 'shadow-lg'
+                    : 'border-slate-200/80 dark:border-white/[0.08] shadow-[0_8px_30px_rgba(15,23,42,0.03)]'
+                }`}
+              >
+                <div className="relative h-[78px] w-full overflow-hidden border-b border-slate-900/[0.05] dark:border-white/[0.06]">
+                  <GroupSvgScene theme={theme} active={isSelected} />
                   {canManageGroups && (
                     <button
                       onClick={(e) => {
@@ -204,81 +232,52 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
                         setNewCallMinutes(gm.group.callTimeMinutesBefore);
                       }}
                       title="Adjust duty arrival call time"
-                      className={`p-1 rounded transition-colors ${
-                        isSelected
-                          ? 'text-white/80 hover:text-white hover:bg-white/10'
-                          : 'text-slate-400 hover:text-blue-600 dark:hover:text-slate-200'
-                      }`}
+                      className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-white/85 text-slate-600 hover:text-slate-900 shadow-xs transition-colors"
                     >
-                      <Sliders className="w-3.5 h-3.5" />
+                      <Sliders className="w-3 h-3" />
                     </button>
                   )}
                 </div>
 
-                <div
-                  className={`text-xs mt-1 ${
-                    isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  Call: {gm.targetCallFormatted} ({gm.group.callTimeMinutesBefore}m before)
-                </div>
-
-                <div className="mt-4 flex items-baseline justify-between">
+                <div className="p-4 flex-1 flex flex-col justify-between">
                   <div>
-                    <div className="text-2xl font-bold font-mono tracking-tight tabular-nums">
-                      {gm.checkedCount}/{gm.total}
+                    <h3 className="font-bold text-sm tracking-tight leading-snug text-slate-900 dark:text-slate-100 truncate">
+                      {gm.group.name}
+                    </h3>
+                    <div className="text-[11px] mt-0.5 text-slate-500 dark:text-slate-400">
+                      Call: {gm.targetCallFormatted} ({gm.group.callTimeMinutesBefore}m)
                     </div>
-                    <div
-                      className={`text-[11px] ${
-                        isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      Present ({gm.attendancePct}%)
+
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xl font-bold font-mono tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+                          {gm.checkedCount}/{gm.total}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {gm.punctualityPct}% on time
+                        </div>
+                      </div>
+
+                      <ProgressRing
+                        value={gm.attendancePct}
+                        size={44}
+                        strokeWidth={4.5}
+                        colorClass="text-[#4f5bd5] dark:text-indigo-400"
+                        label={`${gm.attendancePct}%`}
+                      />
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <div className="text-sm font-bold font-mono tracking-tight tabular-nums">
-                      {gm.punctualityPct}%
-                    </div>
-                    <div
-                      className={`text-[11px] ${
-                        isSelected ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      Punctuality
-                    </div>
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/[0.06] text-[11px] flex items-center justify-between text-slate-500 dark:text-slate-400">
+                    <span className="truncate">Lead: {gm.group.leadName}</span>
+                    <span className="font-mono tabular-nums">{gm.avgTimeFormatted}</span>
                   </div>
                 </div>
-
-                <div
-                  className={`mt-3 h-1.5 rounded-full overflow-hidden ${
-                    isSelected ? 'bg-white/25' : 'bg-slate-100 dark:bg-slate-800'
-                  }`}
-                >
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      isSelected ? 'bg-white' : 'bg-blue-600 dark:bg-blue-500'
-                    }`}
-                    style={{ width: `${gm.attendancePct}%` }}
-                  />
-                </div>
               </div>
-
-              <div
-                className={`mt-4 pt-3 border-t text-[11px] flex items-center justify-between ${
-                  isSelected
-                    ? 'border-white/20 text-blue-100'
-                    : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                <span className="truncate">Lead: {gm.group.leadName}</span>
-                <span className="font-mono tabular-nums">Avg: {gm.avgTimeFormatted}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Selected Group Detail Section */}
       {activeGroupData && (

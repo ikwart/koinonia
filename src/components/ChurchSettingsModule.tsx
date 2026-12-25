@@ -21,6 +21,7 @@ import {
   Ban,
   RotateCcw,
 } from 'lucide-react';
+import { SoftToggle } from './SoftMotion';
 
 export const ChurchSettingsModule: React.FC = () => {
   const {
@@ -293,7 +294,7 @@ export const ChurchSettingsModule: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+      <div className="soft-card p-5">
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>Church Workspace Administration</span>
           <span aria-hidden="true">·</span>
@@ -442,27 +443,25 @@ export const ChurchSettingsModule: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 pt-1">
-              <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-medium">
-                <input
-                  type="checkbox"
+            <div className="flex flex-wrap items-center gap-6 pt-1">
+              <div className="inline-flex items-center gap-2.5 text-slate-700 dark:text-slate-300 font-medium">
+                <SoftToggle
                   checked={timingIsPrimary}
-                  onChange={(e) => setTimingIsPrimary(e.target.checked)}
-                  className="rounded text-blue-600 focus:ring-blue-600"
+                  onChange={setTimingIsPrimary}
+                  label="Set as primary church service timing"
                 />
                 <span>Set as primary church service timing</span>
-              </label>
+              </div>
 
               {!editingTimingId && (
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-medium">
-                  <input
-                    type="checkbox"
+                <div className="inline-flex items-center gap-2.5 text-slate-700 dark:text-slate-300 font-medium">
+                  <SoftToggle
                     checked={openSessionImmediately}
-                    onChange={(e) => setOpenSessionImmediately(e.target.checked)}
-                    className="rounded text-blue-600 focus:ring-blue-600"
+                    onChange={setOpenSessionImmediately}
+                    label="Start an attendance session with this timing now"
                   />
                   <span>Start an attendance session with this timing now</span>
-                </label>
+                </div>
               )}
             </div>
 
@@ -582,7 +581,7 @@ export const ChurchSettingsModule: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left 6 cols: Church Profile */}
-        <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs space-y-5">
+        <div className="lg:col-span-6 soft-card p-6 space-y-5">
           <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center">
               <Building2 className="w-4 h-4" />
