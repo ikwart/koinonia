@@ -273,7 +273,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
 
       if (!createdRes.success || !createdRes.session) {
         setFeedbackMessage({
-          text: createdRes.message || 'Unable to create service session in Supabase.',
+          text: createdRes.message || 'Unable to create service session. Please try again.',
           type: 'error',
         });
         return;
@@ -326,19 +326,14 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
   return (
     <div className="space-y-6">
       {/* Live Station Header & Clock Banner */}
-      <div className="apple-card p-5">
+      <div className="soft-card p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>{activeChurch?.name || 'Sanctuary'} Attendance Desk</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-blue-600 dark:text-blue-400 font-medium">{currentSession.name}</span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Member Arrival &amp; Check-In Desk
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Check-In Desk
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Record real-time Sunday arrivals. Punctuality is benchmarked against each group's call time.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {currentSession.name}
             </p>
           </div>
 
@@ -503,7 +498,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Filter Controls & Members Grid */}
         <div className="lg:col-span-8 space-y-4">
-          <div className="apple-card p-4 space-y-3">
+          <div className="soft-card p-4 space-y-3">
             <div className="flex flex-col sm:flex-row items-center gap-3">
               <div className="relative flex-1 w-full">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -724,7 +719,7 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
 
         {/* Right Column: Live Arrival Stream */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="apple-card p-4">
+          <div className="soft-card p-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -886,8 +881,8 @@ export const CheckInStation: React.FC<CheckInStationProps> = ({
             {/* Saved Church Timings Presets */}
             {(activeChurch?.serviceTimings || []).length > 0 && (
               <div className="mt-3 space-y-1.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Saved Church Timings
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Saved church timings
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {activeChurch?.serviceTimings.map((t) => (

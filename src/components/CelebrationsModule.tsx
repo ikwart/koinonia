@@ -11,7 +11,6 @@ import {
   Check,
   ArrowRight,
   Users,
-  Sparkles,
   Award,
 } from 'lucide-react';
 import { useChurch } from '../context/ChurchContext';
@@ -415,17 +414,12 @@ export const CelebrationsModule: React.FC<CelebrationsModuleProps> = ({
       <div className="soft-card p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>{activeChurch?.name || 'Church Workspace'}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{currentYear} Fellowship Calendar</span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1 flex items-center gap-2.5">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
               <Cake className="w-6 h-6 text-[#c2556b] dark:text-rose-400 shrink-0" />
               <span>Celebrations</span>
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Honor birthdays and membership anniversaries month by month with warm, effortless wishes.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {currentYear} birthdays and anniversaries
             </p>
           </div>
 
@@ -675,9 +669,9 @@ export const CelebrationsModule: React.FC<CelebrationsModuleProps> = ({
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#c2556b] dark:text-rose-400" />
+                  <Cake className="w-4 h-4 text-[#c2556b] dark:text-rose-400" />
                   <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Today&apos;s Celebrants · {MONTH_NAMES[currentMonthIndex]} {currentDay}
+                    Today&apos;s Celebrants — {MONTH_NAMES[currentMonthIndex]} {currentDay}
                   </h2>
                 </div>
                 <span className="text-xs font-semibold text-[#c2556b] dark:text-rose-300 tabular-nums">
@@ -760,7 +754,7 @@ export const CelebrationsModule: React.FC<CelebrationsModuleProps> = ({
                             }`}
                           >
                             <Heart className={`w-3.5 h-3.5 ${isWished ? 'fill-current' : ''}`} />
-                            <span>{isWished ? 'Wished ✨' : 'Send Wishes'}</span>
+                            <span>{isWished ? 'Wished' : 'Send Wishes'}</span>
                           </button>
 
                           {isBursting && (
@@ -775,8 +769,8 @@ export const CelebrationsModule: React.FC<CelebrationsModuleProps> = ({
                                   className="w-3.5 h-3.5 absolute -left-1.5 animate-wish-burst"
                                   style={
                                     {
-                                      '--bx': p.x,
-                                      '--by': p.y,
+                                      '--burst-x': p.x,
+                                      '--burst-y': p.y,
                                       animationDelay: p.delay,
                                       color: p.color,
                                     } as React.CSSProperties
@@ -973,7 +967,7 @@ export const CelebrationsModule: React.FC<CelebrationsModuleProps> = ({
                         }`}
                       >
                         <Heart className={`w-3.5 h-3.5 ${isWished ? 'fill-current' : ''}`} />
-                        <span>{isWished ? 'Wished ✨' : 'Send Wishes'}</span>
+                        <span>{isWished ? 'Wished' : 'Send Wishes'}</span>
                       </button>
 
                       {isBursting && (
@@ -988,8 +982,8 @@ export const CelebrationsModule: React.FC<CelebrationsModuleProps> = ({
                               className="w-3.5 h-3.5 absolute -left-1.5 animate-wish-burst"
                               style={
                                 {
-                                  '--bx': p.x,
-                                  '--by': p.y,
+                                  '--burst-x': p.x,
+                                  '--burst-y': p.y,
                                   animationDelay: p.delay,
                                   color: p.color,
                                 } as React.CSSProperties

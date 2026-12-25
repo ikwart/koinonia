@@ -295,16 +295,11 @@ export const ChurchSettingsModule: React.FC = () => {
     <div className="space-y-6">
       {/* Page Header */}
       <div className="soft-card p-5">
-        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>Church Workspace Administration</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono text-blue-600 dark:text-blue-400">/app/{activeChurch.slug}</span>
-        </div>
-        <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-          Church Settings, Service Timings &amp; Attendance Officers
+        <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          Settings
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-          Manage your church profile, configure or add church service timings, and assign authorized attendance officers.
+        <p className="text-xs font-mono text-blue-600 dark:text-blue-400 mt-0.5">
+          /app/{activeChurch.slug}
         </p>
       </div>
 
@@ -514,16 +509,16 @@ export const ChurchSettingsModule: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                      Doors Open
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Doors open
                     </div>
                     <div className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
                       {formatTime12h(t.doorsOpenTime)}
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                      Service Start
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Service start
                     </div>
                     <div className="font-mono font-bold text-blue-700 dark:text-blue-400 mt-0.5 tabular-nums">
                       {formatTime12h(t.startTime)}

@@ -14,7 +14,7 @@ import {
   Sun,
   Moon,
   Calendar,
-  Sparkles,
+  FileText,
   LogOut,
   ArrowLeftRight,
   Plus,
@@ -320,11 +320,10 @@ export const Navbar: React.FC<WorkspaceNavigationProps> = ({
 
         {/* Right Controls */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums mr-1">
+          <div className="hidden xl:flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums mr-1">
             <span>Service {formatTime12h(currentSession.startTime)}</span>
-            <span aria-hidden="true">·</span>
             <span className="font-semibold text-[#2f8567] dark:text-emerald-400">
-              {todayRecords.length} Present
+              {todayRecords.length} present
             </span>
           </div>
 
@@ -332,9 +331,9 @@ export const Navbar: React.FC<WorkspaceNavigationProps> = ({
             <button
               type="button"
               onClick={onOpenReportModal}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#4f5bd5] hover:bg-[#434ec0] rounded-xl transition-all shadow-sm whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#4f5bd5] hover:bg-[#434ec0] rounded-xl transition-colors whitespace-nowrap"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <FileText className="w-3.5 h-3.5" />
               <span>Sunday Brief</span>
             </button>
           )}

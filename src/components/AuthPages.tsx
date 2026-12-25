@@ -807,7 +807,7 @@ export const VerifyEmailAndOnboardingPage: React.FC = () => {
           <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
           <p className="text-xs font-medium text-slate-600">
             {isFinalizingRegistration
-              ? 'Setting up your isolated church workspace in Supabase...'
+              ? 'Setting up your church workspace...'
               : 'Restoring your session...'}
           </p>
         </div>

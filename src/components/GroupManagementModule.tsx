@@ -6,7 +6,6 @@ import {
   Trash2,
   UserCheck,
   Search,
-  Sparkles,
   Clock,
   Phone,
   Users,
@@ -302,18 +301,11 @@ export const GroupManagementModule: React.FC = () => {
       <div className="soft-card p-5 sm:p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Groups &amp; Departments</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {serviceGroups.length} {serviceGroups.length === 1 ? 'Team' : 'Teams'} · {totalAssigned} Assigned
-              </span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Ministry Groups &amp; Service Departments
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Groups
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Hover any card to bring its department illustration to life, or click to manage rosters and leaders.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {serviceGroups.length} {serviceGroups.length === 1 ? 'team' : 'teams'}, {totalAssigned} assigned
             </p>
           </div>
 
@@ -564,7 +556,10 @@ export const GroupManagementModule: React.FC = () => {
                       color: drawerTheme.accentText,
                     }}
                   >
-                    <Sparkles className="w-3 h-3" />
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: drawerTheme.accent }}
+                    />
                     {drawerTheme.label}
                   </span>
                   <h2 className="text-xl font-bold text-white drop-shadow-sm truncate">
@@ -600,8 +595,8 @@ export const GroupManagementModule: React.FC = () => {
                     borderColor: drawerTheme.borderTint,
                   }}
                 >
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Department Lead
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Department lead
                   </div>
                   <div className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
                     {drawerGroup.leadName}
@@ -615,8 +610,8 @@ export const GroupManagementModule: React.FC = () => {
                 </div>
 
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/[0.06]">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Duty Call Time
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Duty call time
                   </div>
                   <div className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 flex items-center gap-1 tabular-nums">
                     <Clock className="w-3 h-3 text-slate-400" />
@@ -628,10 +623,10 @@ export const GroupManagementModule: React.FC = () => {
                 </div>
 
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/[0.06]">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Active Roster
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Active roster
                   </div>
-                  <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
+                  <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
                     {membersInDrawerGroup.length}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -643,8 +638,8 @@ export const GroupManagementModule: React.FC = () => {
               {/* Current Assigned Roster */}
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Assigned Members ({membersInDrawerGroup.length})
+                  <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Assigned members ({membersInDrawerGroup.length})
                   </h3>
                 </div>
 
@@ -894,8 +889,8 @@ export const GroupManagementModule: React.FC = () => {
 
           {/* LIVE REAL-TIME CARD PREVIEW */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              <span>Live Card Preview</span>
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <span>Live card preview</span>
               <button
                 type="button"
                 onClick={() => setPreviewPulse((p) => !p)}

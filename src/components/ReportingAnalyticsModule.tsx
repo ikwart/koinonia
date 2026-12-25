@@ -5,7 +5,7 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
+  FileText,
   RefreshCw,
 } from 'lucide-react';
 import { AnalyticsPeriod, MemberAnalyticsSummary, ChurchMember } from '../types/church';
@@ -79,26 +79,21 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
       <div className="soft-card p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Executive Reporting &amp; Intelligence</span>
-              <span aria-hidden="true">·</span>
-              <span>Multi-Week Trends &amp; Member Attendance Rates</span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Attendance Analytics &amp; Reporting Module
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Reports
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Analyze multi-period attendance trends, group performance metrics, and individual consistency records.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {analytics.totalServicesInPeriod} {analytics.totalServicesInPeriod === 1 ? 'service' : 'services'} analyzed
             </p>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => exportAttendanceCSV(selectedGroupFilter)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export Analytics CSV</span>
+              <span>Export CSV</span>
             </button>
           </div>
         </div>
@@ -567,18 +562,18 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
 
       {/* AI Pastoral Leadership Brief Card (Admin view) */}
       {canGenerateBrief && (
-        <div className="bg-gradient-to-br from-blue-50/70 via-white to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/80 border border-blue-200/80 dark:border-slate-700 rounded-xl p-6 shadow-sm space-y-4">
+        <div className="soft-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <Sparkles className="w-5 h-5 text-blue-100" />
+              <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Pastoral Leadership Brief
+                  Pastoral Brief
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  Automated synthesis of group punctuality dynamics, arrival bottlenecks, and pastoral recommendations.
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Summary of group punctuality, arrival bottlenecks, and follow-up steps.
                 </p>
               </div>
             </div>
@@ -586,16 +581,16 @@ export const ReportingAnalyticsModule: React.FC<ReportingAnalyticsModuleProps> =
             <button
               onClick={generateAIReport}
               disabled={isGeneratingReport}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-all shadow-xs whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {isGeneratingReport ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Synthesizing Insights...</span>
+                  <span>Generating Brief...</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-4 h-4 text-blue-100" />
+                  <FileText className="w-4 h-4" />
                   <span>{aiReport ? 'Regenerate Brief' : 'Generate Pastoral Brief'}</span>
                 </>
               )}

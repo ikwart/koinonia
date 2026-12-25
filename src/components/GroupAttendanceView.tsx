@@ -136,29 +136,25 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="apple-card p-5">
+      <div className="soft-card p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Departmental Categorization</span>
-              <span aria-hidden="true">·</span>
-              <span>{serviceGroups.length} Service Ministry Groups</span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Service Groups Attendance &amp; Duty Punctuality
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Group Attendance
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              Review group-specific attendance quotas, duty call buffer adherence, and roster readiness.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {serviceGroups.length} {serviceGroups.length === 1 ? 'team' : 'teams'}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
-            <span className="font-semibold text-slate-900 dark:text-slate-100">Service Start:</span>
-            <span className="font-mono tabular-nums text-blue-700 dark:text-blue-400 font-semibold">
-              {formatTime12h(currentSession.startTime)}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>Total Rostered: {members.length}</span>
+          <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center gap-1.5">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">Service Start:</span>
+              <span className="font-mono tabular-nums text-blue-700 dark:text-blue-400 font-semibold">
+                {formatTime12h(currentSession.startTime)}
+              </span>
+            </div>
+            <span className="tabular-nums">{members.length} rostered</span>
           </div>
         </div>
 
@@ -281,7 +277,7 @@ export const GroupAttendanceView: React.FC<GroupAttendanceViewProps> = ({
 
       {/* Selected Group Detail Section */}
       {activeGroupData && (
-        <div className="apple-card p-5 space-y-5">
+        <div className="soft-card p-5 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">

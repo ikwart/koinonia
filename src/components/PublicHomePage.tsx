@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   CheckCircle2,
   Tv,
-  Sparkles,
   Menu,
   X,
   Calendar,
@@ -832,9 +831,7 @@ export const PublicHomePage: React.FC = () => {
             <button onClick={() => navigate('/forgot-password')} className="hover:text-[#4f5bd5]">
               Password Recovery
             </button>
-            <span className="text-slate-400 inline-flex items-center gap-1.5">
-              <Tv className="w-3.5 h-3.5" />
-              <Sparkles className="w-3.5 h-3.5" />
+            <span className="text-slate-400">
               support@koinoniatime.org
             </span>
           </div>

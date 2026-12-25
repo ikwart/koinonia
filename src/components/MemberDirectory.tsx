@@ -107,23 +107,14 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="apple-card p-5">
+      <div className="soft-card p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Church Roster</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {activeCount} Active · {inactiveCount} Inactive ({members.length} Total)
-              </span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
-              Member Directory &amp; Service Group Assignments
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Directory
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-              {canModifyMembers
-                ? 'Manage member profiles, department affiliations, and active membership status.'
-                : 'View authorized church member details, group assignments, and attendance history.'}
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {activeCount} active, {inactiveCount} inactive ({members.length} total)
             </p>
           </div>
 
@@ -184,7 +175,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="apple-card p-4 space-y-3">
+      <div className="soft-card p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-4 relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

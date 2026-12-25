@@ -89,14 +89,11 @@ export const ChurchSelectorPage: React.FC = () => {
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-blue-600">
-              Platform Administration
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
               Select a church workspace
             </h1>
-            <p className="text-sm text-slate-600 mt-1">
-              Inspect any of the {userChurches.length} registered church workspaces on the platform.
+            <p className="text-sm text-slate-600 mt-1 tabular-nums">
+              {userChurches.length} registered {userChurches.length === 1 ? 'workspace' : 'workspaces'}
             </p>
           </div>
         </div>
